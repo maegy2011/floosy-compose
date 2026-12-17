@@ -45,7 +45,11 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun addTile(title: String, type: Int, refId: String = "") {
+    /**
+     * إضافة بلاطة مخصّصة. iconPath هو اسم أيقونة مدمجة (زي "ic_new_card")
+     * أو فاضي للاعتماد على أيقونة النوع الافتراضية.
+     */
+    fun addTile(title: String, type: Int, refId: String = "", iconPath: String = "") {
         val clean = title.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch {
@@ -57,6 +61,8 @@ class HomeViewModel @Inject constructor(
                         type = type,
                         title = clean,
                         refId = refId,
+                        iconPath = iconPath.trim(),
+                        iconRes = 0,
                         position = current.size,
                         locked = false
                     )
@@ -65,9 +71,77 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun deleteTile(tile: HomeTile) {
+    /** حذف بلاطة غير مقفولة ثم إعادة ترقيم المواضع عشان تفضل متسلسلة. */
+    fun delete(tile: HomeTile) {
         if (tile.locked) return
-        viewModelScope.launch { runCatching { tileRepository.deleteById(tile.id) } }
+        viewModelScope.launch {
+            runCatching {
+                tileRepository.deleteById(tile.id)
+                renumber(tileRepository.getAllOnce())
+            }
+        }
+    }
+
+    /** توافق مع الاسم القديم. */
+    fun deleteTile(tile: HomeTile) = delete(tile)
+
+    /**
+     * تحريك بلاطة خطوة واحدة (±1) بتبديل موضعها مع الجارة.
+     * delta = -1 يعني تقديم (يمين في RTL)، +1 يعني تأخير (شمال في RTL).
+     */
+    fun move(tile: HomeTile, delta: Int) {
+        if (delta == 0) return
+        viewModelScope.launch {
+            runCatching {
+                val current = tileRepository.getAllOnce()
+                val index = current.indexOfFirst { it.id == tile.id }
+                if (index < 0) return@runCatching
+                val target = index + delta
+                if (target < 0 || target >= current.size) return@runCatching
+                val a = current[index]
+                val b = current[target]
+                val posA = a.position
+                val posB = b.position
+                if (posA == posB) {
+                    // لو المواضع متساوية لأي سبب، نعيد الترقيم وبنكون خلصنا.
+                    renumber(current)
+                } else {
+                    tileRepository.update(a.copy(position = posB))
+                    tileRepository.update(b.copy(position = posA))
+                }
+            }
+        }
+    }
+
+    /** تعديل عنوان البلاطة مع قراءة أحدث نسخة من المخزن. */
+    fun rename(tile: HomeTile, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                val fresh = tileRepository.getAllOnce().firstOrNull { it.id == tile.id } ?: tile
+                tileRepository.update(fresh.copy(title = clean))
+            }
+        }
+    }
+
+    /** اختيار أيقونة مدمجة للبلاطة (اسم مورد زي "ic_new_card")، أو فاضي للافتراضي. */
+    fun setIcon(tile: HomeTile, key: String) {
+        val clean = key.trim()
+        viewModelScope.launch {
+            runCatching {
+                val fresh = tileRepository.getAllOnce().firstOrNull { it.id == tile.id } ?: tile
+                tileRepository.update(fresh.copy(iconPath = clean, iconRes = 0))
+            }
+        }
+    }
+
+    private suspend fun renumber(items: List<HomeTile>) {
+        items.forEachIndexed { index, item ->
+            if (item.position != index) {
+                tileRepository.update(item.copy(position = index))
+            }
+        }
     }
 
     companion object {

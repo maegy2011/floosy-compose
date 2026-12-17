@@ -38,12 +38,17 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.presentation.components.CardImage
+import com.amr.floosy.presentation.components.CardImageStore
 import com.amr.floosy.presentation.viewmodel.BankCardViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,12 +119,23 @@ fun BankCardsScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
+                            if (card.image.isNotBlank()) {
+                                CardImage(
+                                    image = card.image,
+                                    contentDescription = card.name,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(CardImageStore.CARD_ASPECT).clip(RoundedCornerShape(12.dp)),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
                             Text(card.name.ifBlank { "بدون اسم" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(4.dp))
                             Text("الحساب: ${card.accountNo}", style = MaterialTheme.typography.bodySmall)
                             Text("النوع: ${card.accountType}", style = MaterialTheme.typography.bodySmall)
                             Spacer(Modifier.height(8.dp))
                             Text("الرصيد: ${card.balance}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            if (card.periodStart > 0L) {
+                                Text("رصيد الفترة: ${card.periodBalance}", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }

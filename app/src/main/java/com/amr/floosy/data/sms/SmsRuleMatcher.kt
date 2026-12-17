@@ -1,5 +1,7 @@
 package com.amr.floosy.data.sms
 
+import com.amr.floosy.domain.model.SmsRule
+
 /**
  * مطابقة قوالب الرسايل — منطق خالص بلا أي اعتماديات أندرويد (قابل لاختبار JVM).
  * (نسخة Kotlin من RulePreview.java / CentralMatch.java / RuleNear.java)
@@ -103,5 +105,63 @@ object SmsRuleMatcher {
             from = i + key.length
         }
         return hit
+    }
+
+    /** درجة القرب لقاعدة نصها قالب كامل (نسخة RuleNear.score). */
+    fun nearScore(body: String?, ruleText: String?): Int =
+        nearScore(body, ruleKeys(ruleText))
+
+    /** قريبة بمنطق المعاينة: جابت نص القالب أو أكتر (RuleNear.near). */
+    fun near(score: Int, total: Int): Boolean = total > 0 && score * 2 >= total
+
+    /** غير مطابقة لكنها قريبة (بمنطق عدّ المعاينة في RuleNear.countExact). */
+    fun isNear(ruleText: String?, body: String?): Boolean {
+        if (ruleText == null || body == null) return false
+        val parts = ruleKeys(ruleText)
+        if (parts.isEmpty()) return false
+        if (matches(ruleText, body)) return false
+        val sc = nearScore(body, parts)
+        return near(sc, parts.size)
+    }
+
+    /**
+     * قريبة بمنطق تسجيل المراجعة في SmsAlertReceiver:
+     * القاعدة جزأين على الأقل، مش مطابقة، وناقص جزء واحد على الأكثر أو 95%+.
+     */
+    fun isNearMiss(ruleText: String?, body: String?): Boolean {
+        if (ruleText == null || body == null) return false
+        val parts = ruleKeys(ruleText)
+        val n = parts.size
+        if (n < 2) return false
+        if (matches(ruleText, body)) return false
+        val sc = nearScore(body, parts)
+        if (sc <= 0) return false
+        return n - sc <= 1 || sc * 100 >= n * 95
+    }
+
+    /** عدد الرسايل القريبة غير المطابقة من قائمة نصوص (للمعاينة). */
+    fun previewNearCount(ruleText: String?, bodies: List<String>): Int {
+        if (ruleText == null || bodies.isEmpty()) return 0
+        var n = 0
+        for (b in bodies) if (isNear(ruleText, b)) n++
+        return n
+    }
+
+    /** عدد الرسايل القريبة بمنطق التسجيل (95% / ناقص جزء). */
+    fun nearMissCount(ruleText: String?, bodies: List<String>): Int {
+        if (ruleText == null || bodies.isEmpty()) return 0
+        var n = 0
+        for (b in bodies) if (isNearMiss(ruleText, b)) n++
+        return n
+    }
+
+    /** أول قاعدة قريبة (غير مطابقة) من قائمة قواعد — أو null. */
+    fun nearMiss(body: String?, rules: List<SmsRule>): SmsRule? {
+        if (body == null || rules.isEmpty()) return null
+        for (rule in rules) {
+            if (matches(rule.text, body)) continue
+            if (isNearMiss(rule.text, body)) return rule
+        }
+        return null
     }
 }

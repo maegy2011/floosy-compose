@@ -2,7 +2,9 @@ package com.amr.floosy.presentation.screens.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -40,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +70,8 @@ import com.amr.floosy.R
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.HomeTile
 import com.amr.floosy.domain.model.VisaCard
+import com.amr.floosy.presentation.components.CardDeck
+import com.amr.floosy.presentation.viewmodel.BadgeViewModel
 import com.amr.floosy.presentation.viewmodel.HomeViewModel
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
@@ -69,9 +80,12 @@ import java.text.DecimalFormat
 @Composable
 fun HomeScreen(
     onNavigate: (String) -> Unit,
-    viewModel: HomeViewModel = hiltViewModel()
+    viewModel: HomeViewModel = hiltViewModel(),
+    badgeViewModel: BadgeViewModel = hiltViewModel()
 ) {
     val tiles by viewModel.tiles.collectAsStateWithLifecycle()
+    val badge by badgeViewModel.badge.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { badgeViewModel.refresh() }
     val bankCards by viewModel.bankCards.collectAsStateWithLifecycle()
     val visaCards by viewModel.visaCards.collectAsStateWithLifecycle()
 
@@ -83,16 +97,34 @@ fun HomeScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     var newType by remember { mutableIntStateOf(HomeViewModel.TYPE_BANK) }
+    var newIcon by remember { mutableStateOf("") }
+
+    // وضع التعديل: إظهار الحذف والتحريك وتعديل الاسم/الأيقونة.
+    var editMode by remember { mutableStateOf(false) }
+    var editingTile by remember { mutableStateOf<HomeTile?>(null) }
+    var editTitle by remember { mutableStateOf("") }
+    var editIcon by remember { mutableStateOf("") }
+    var deleteCandidate by remember { mutableStateOf<HomeTile?>(null) }
 
     val heroCards = remember(bankCards, visaCards) { buildHeroCards(bankCards, visaCards) }
     val safeIndex = if (heroCards.isEmpty()) 0 else heroIndex.coerceIn(0, heroCards.lastIndex)
-    val currentHero = heroCards.getOrNull(safeIndex)
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("فلوسي فين", fontWeight = FontWeight.Bold) },
                 actions = {
+                    TextButton(onClick = {
+                        editMode = !editMode
+                        editingTile = null
+                        deleteCandidate = null
+                    }) {
+                        Text(
+                            text = if (editMode) "تم" else "تعديل",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     IconButton(onClick = {
                         scope.launch {
                             scrollState.animateScrollTo(
@@ -119,7 +151,7 @@ fun HomeScreen(
         ) {
             Spacer(Modifier.height(8.dp))
 
-            // كارت البطل: معاينة الكروت أو دعوة لإضافة كارت.
+            // كارت البطل: معرض الكروت القابل للسحب (CardDeck) أو دعوة لإضافة كارت.
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -127,8 +159,8 @@ fun HomeScreen(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                    if (currentHero == null) {
+                if (heroCards.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                         Column(
                             modifier = Modifier.align(Alignment.Center),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -154,67 +186,43 @@ fun HomeScreen(
                                 )
                             }
                         }
-                    } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                "مرحباً بك",
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Spacer(Modifier.height(12.dp))
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        CardDeck(
+                            count = heroCards.size,
+                            index = safeIndex,
+                            modifier = Modifier.fillMaxSize(),
+                            onIndexChanged = { heroIndex = it }
+                        ) { i ->
+                            val hero = heroCards.getOrNull(i)
+                            if (hero != null) {
+                                HeroCardFace(
+                                    hero = hero,
+                                    onClick = { onNavigate("bank_cards") }
+                                )
+                            }
+                        }
+                        if (heroCards.size > 1) {
                             Row(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onNavigate("bank_cards") },
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = currentHero.name.ifBlank { "كارت البنك" },
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                heroCards.indices.forEach { i ->
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 3.dp)
+                                            .size(if (i == safeIndex) 10.dp else 8.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (i == safeIndex) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f)
+                                            )
+                                            .clickable { heroIndex = i }
                                     )
-                                    Text(
-                                        text = currentHero.bank,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                    Text(
-                                        text = currentHero.balance,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = currentHero.line3,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if (heroCards.size > 1) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    heroCards.indices.forEach { i ->
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(horizontal = 3.dp)
-                                                .size(if (i == safeIndex) 10.dp else 8.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (i == safeIndex) MaterialTheme.colorScheme.onPrimary
-                                                    else MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f)
-                                                )
-                                                .clickable { heroIndex = i }
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -236,8 +244,18 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "تقرير الشهر",
+                    if (editMode) "وضع التعديل" else "تقرير الشهر",
                     style = MaterialTheme.typography.labelMedium,
+                    color = if (editMode) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (editMode) {
+                Text(
+                    "اضغط على البلاطة لتعديل اسمها وأيقونتها، أو استخدم الأسهم للترتيب.",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -267,18 +285,114 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 rowTiles.forEach { tile ->
-                                    HomeTileCard(
-                                        tile = tile,
+                                    val tileIndex = tiles.indexOfFirst { it.id == tile.id }
+                                    Column(
                                         modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            val route = routeForTile(tile)
-                                            if (route != null) {
-                                                onNavigate(route)
-                                            } else {
-                                                scope.launch { snackbarHostState.showSnackbar("قريبًا") }
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box {
+                                            HomeTileCard(
+                                                tile = tile,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                onClick = {
+                                                    if (editMode) {
+                                                        editingTile = tile
+                                                        editTitle = tile.title
+                                                        editIcon = tile.iconPath
+                                                    } else {
+                                                        val route = routeForTile(tile)
+                                                        if (route != null) {
+                                                            onNavigate(route)
+                                                        } else {
+                                                            scope.launch {
+                                                                snackbarHostState.showSnackbar("قريبًا")
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                            if (!editMode && badge > 0 && tile.type == HomeViewModel.TYPE_REQUEST) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(4.dp)
+                                                        .size(20.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.error),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = if (badge > 99) "99+" else badge.toString(),
+                                                        color = MaterialTheme.colorScheme.onError,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                            if (editMode) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopStart)
+                                                        .padding(4.dp)
+                                                        .size(22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.surface)
+                                                        .clickable {
+                                                            editingTile = tile
+                                                            editTitle = tile.title
+                                                            editIcon = tile.iconPath
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Edit,
+                                                        contentDescription = "تعديل",
+                                                        modifier = Modifier.size(13.dp),
+                                                        tint = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                                if (!tile.locked) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(4.dp)
+                                                            .size(22.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.errorContainer)
+                                                            .clickable { deleteCandidate = tile },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Filled.Close,
+                                                            contentDescription = "حذف",
+                                                            modifier = Modifier.size(13.dp),
+                                                            tint = MaterialTheme.colorScheme.onErrorContainer
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                    )
+                                        if (editMode) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                MoveChip(
+                                                    enabled = tileIndex > 0,
+                                                    icon = Icons.Filled.KeyboardArrowRight,
+                                                    description = "تحريك لليمين",
+                                                    onClick = { viewModel.move(tile, -1) }
+                                                )
+                                                MoveChip(
+                                                    enabled = tileIndex in 0 until tiles.lastIndex,
+                                                    icon = Icons.Filled.KeyboardArrowLeft,
+                                                    description = "تحريك لليسار",
+                                                    onClick = { viewModel.move(tile, 1) }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 repeat(3 - rowTiles.size) {
                                     Spacer(modifier = Modifier.weight(1f))
@@ -343,12 +457,22 @@ fun HomeScreen(
                             label = { Text("اتصالات") }
                         )
                     }
+                    Text(
+                        "الأيقونة (اختياري)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    IconPickerRow(
+                        selected = newIcon,
+                        onSelect = { newIcon = it }
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.addTile(newTitle, newType)
+                    viewModel.addTile(newTitle, newType, iconPath = newIcon)
                     newTitle = ""
+                    newIcon = ""
                     showAddDialog = false
                 }) { Text("حفظ") }
             },
@@ -356,6 +480,118 @@ fun HomeScreen(
                 TextButton(onClick = { showAddDialog = false }) { Text("إلغاء") }
             }
         )
+    }
+
+    // حوار تعديل الاسم والأيقونة
+    val editing = editingTile
+    if (editing != null) {
+        AlertDialog(
+            onDismissRequest = { editingTile = null },
+            title = { Text("تعديل الخدمة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("اسم الخدمة") },
+                        singleLine = true
+                    )
+                    Text(
+                        "الأيقونة",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    IconPickerRow(
+                        selected = editIcon,
+                        onSelect = { editIcon = it }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (editTitle.isNotBlank()) {
+                        viewModel.rename(editing, editTitle)
+                        if (editIcon != editing.iconPath) viewModel.setIcon(editing, editIcon)
+                    }
+                    editingTile = null
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingTile = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    // حوار تأكيد الحذف
+    val deleting = deleteCandidate
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("حذف الخدمة") },
+            text = { Text("هتحذف «${deleting.title}» نهائيًا. متأكد؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.delete(deleting)
+                    deleteCandidate = null
+                }) { Text("حذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+/** وجه كارت البطل داخل CardDeck (كان جزءًا من كارت البطل القديم). */
+@Composable
+private fun HeroCardFace(
+    hero: HeroCard,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp)
+    ) {
+        Text(
+            "مرحباً بك",
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = hero.name.ifBlank { "كارت البنك" },
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = hero.bank,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(
+                    text = hero.balance,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = hero.line3,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
     }
 }
 
@@ -390,7 +626,13 @@ private fun HomeTileCard(
                 modifier = Modifier
                     .height(34.dp)
                     .widthIn(max = 56.dp),
-                contentScale = ContentScale.Fit
+                contentScale = ContentScale.Fit,
+                // أيقونات ic_new_* البيضاء تُلوَّن بلون الثيم وقت العرض.
+                colorFilter = if (TileIcons.resFor(tile.iconPath) != 0) {
+                    ColorFilter.tint(MaterialTheme.colorScheme.primary)
+                } else {
+                    null
+                }
             )
             Text(
                 text = tile.title,
@@ -412,17 +654,117 @@ private fun HomeTileCard(
     }
 }
 
-private fun iconForTile(tile: HomeTile): Int = when (tile.id) {
-    "fix_alahli" -> R.drawable.icon_bank_alahli
-    "fix_central" -> R.drawable.icon_central_bank
-    "fix_we" -> R.drawable.icon_we
-    "fix_etisalat" -> R.drawable.icon_etisalat
-    "fix_vodafone" -> R.drawable.icon_vodafone
-    "fix_request" -> R.drawable.icon_request
-    else -> when (tile.type) {
-        HomeViewModel.TYPE_REQUEST -> R.drawable.icon_request
-        HomeViewModel.TYPE_PHONE -> R.drawable.icon_we
-        else -> R.drawable.icon_bank_united
+@Composable
+private fun MoveChip(
+    enabled: Boolean,
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (enabled) MaterialTheme.colorScheme.surface
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.4f)
+            )
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            modifier = Modifier.size(18.dp),
+            tint = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+        )
+    }
+}
+
+@Composable
+private fun IconPickerRow(
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        IconChoice(
+            key = "",
+            selected = selected.isEmpty(),
+            onClick = { onSelect("") }
+        )
+        TileIcons.KEYS.forEach { key ->
+            IconChoice(
+                key = key,
+                selected = selected == key,
+                onClick = { onSelect(key) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun IconChoice(
+    key: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val res = TileIcons.resFor(key)
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant
+            )
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (res != 0) {
+            Image(
+                painter = painterResource(id = res),
+                contentDescription = TileIcons.labelFor(key),
+                modifier = Modifier.size(24.dp),
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
+            )
+        } else {
+            Text(
+                text = "افتراضي",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun iconForTile(tile: HomeTile): Int {
+    val custom = TileIcons.resFor(tile.iconPath)
+    if (custom != 0) return custom
+    return when (tile.id) {
+        "fix_alahli" -> R.drawable.icon_bank_alahli
+        "fix_central" -> R.drawable.icon_central_bank
+        "fix_we" -> R.drawable.icon_we
+        "fix_etisalat" -> R.drawable.icon_etisalat
+        "fix_vodafone" -> R.drawable.icon_vodafone
+        "fix_request" -> R.drawable.icon_request
+        else -> when (tile.type) {
+            HomeViewModel.TYPE_REQUEST -> R.drawable.icon_request
+            HomeViewModel.TYPE_PHONE -> R.drawable.icon_we
+            else -> R.drawable.icon_bank_united
+        }
     }
 }
 
@@ -438,7 +780,7 @@ private fun subtitleFor(tile: HomeTile): String {
 }
 
 private fun routeForTile(tile: HomeTile): String? = when (tile.id) {
-    "fix_alahli" -> "bank_cards"
+    "fix_alahli" -> "bank_ahli"
     "fix_central" -> "central"
     "fix_request" -> "requests"
     "fix_we", "fix_etisalat", "fix_vodafone" -> null

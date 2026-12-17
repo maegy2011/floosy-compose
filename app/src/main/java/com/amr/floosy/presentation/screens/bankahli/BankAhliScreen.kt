@@ -1,0 +1,300 @@
+package com.amr.floosy.presentation.screens.bankahli
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.model.BankCard
+import com.amr.floosy.domain.model.BankMovement
+import com.amr.floosy.domain.model.SmsRule
+import com.amr.floosy.domain.model.TransferFee
+import com.amr.floosy.presentation.components.AdminFeeSection
+import com.amr.floosy.presentation.components.CardGalleryItem
+import com.amr.floosy.presentation.components.CardGalleryStrip
+import com.amr.floosy.presentation.components.CardImage
+import com.amr.floosy.presentation.components.TransferFeeSection
+import com.amr.floosy.presentation.viewmodel.BankAhliViewModel
+import com.amr.floosy.presentation.viewmodel.MovementSummary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun formatAhliDate(millis: Long): String {
+    if (millis <= 0L) return "غير محدد"
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+}
+
+private fun last4(accountNo: String): String {
+    val t = accountNo.trim()
+    return if (t.length <= 4) t else t.takeLast(4)
+}
+
+/**
+ * شاشة بنك الأهلي: معرض صور الكروت ثم كل كارت برصيده ورصيد فترته وملخص حركاته،
+ * مع محرري المصاريف الإدارية ومصاريف التحويل لكل قاعدة رسائل.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BankAhliScreen(
+    onBack: () -> Unit,
+    onCardClick: (String) -> Unit = {},
+    onNavigate: (String) -> Unit = {},
+) {
+    val vm: BankAhliViewModel = hiltViewModel()
+    val cards by vm.cards.collectAsStateWithLifecycle()
+    val adminFees by vm.adminFees.collectAsStateWithLifecycle()
+    val rules by vm.rules.collectAsStateWithLifecycle()
+    val transferFees by vm.transferFees.collectAsStateWithLifecycle()
+    val summaries by vm.summaries.collectAsStateWithLifecycle()
+
+    var expandedCardId by remember { mutableStateOf<String?>(null) }
+    val expandedMovementsFlow = remember(expandedCardId) { vm.movementsFor(expandedCardId) }
+    val expandedMovements by expandedMovementsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    LaunchedEffect(Unit) { vm.reloadNow() }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("بنك الأهلي", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    "الكروت والمصاريف",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            item {
+                CardGalleryStrip(
+                    items = cards.map { c ->
+                        CardGalleryItem(
+                            id = c.id,
+                            name = c.name,
+                            subtitle = "رقم الحساب: ****${last4(c.accountNo)}",
+                            image = c.image,
+                        )
+                    },
+                    onItemClick = { item -> onCardClick(item.id) },
+                )
+            }
+            if (cards.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("لا توجد كروت بنك", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+            items(cards, key = { it.id }) { card ->
+                AhliCard(
+                    card = card,
+                    summary = summaries[card.id] ?: MovementSummary(),
+                    adminFeeAmount = adminFees[card.id]?.amount ?: 0.0,
+                    adminFeeMode = adminFees[card.id]?.mode ?: 0,
+                    cardRules = rules[card.id].orEmpty(),
+                    cardTransferFees = transferFees[card.id].orEmpty(),
+                    expanded = expandedCardId == card.id,
+                    movements = if (expandedCardId == card.id) expandedMovements else emptyList(),
+                    onToggleExpand = {
+                        expandedCardId = if (expandedCardId == card.id) null else card.id
+                    },
+                    onSaveAdminFee = { amount, mode -> vm.saveAdminFee(card.id, amount, mode) },
+                    onSaveTransferFee = { targetKey, mode, value ->
+                        vm.saveTransferFee(card, targetKey, mode, value)
+                    },
+                    onOpenSmsRules = { onNavigate("sms_rules/${card.id}") },
+                    onOpenCard = { onCardClick(card.id) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AhliCard(
+    card: BankCard,
+    summary: MovementSummary,
+    adminFeeAmount: Double,
+    adminFeeMode: Int,
+    cardRules: List<SmsRule>,
+    cardTransferFees: List<TransferFee>,
+    expanded: Boolean,
+    movements: List<BankMovement>,
+    onToggleExpand: () -> Unit,
+    onSaveAdminFee: (Double, Int) -> Unit,
+    onSaveTransferFee: (String, Int, Double) -> Unit,
+    onOpenSmsRules: () -> Unit,
+    onOpenCard: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        card.name.ifBlank { "بدون اسم" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "رقم الحساب: ****${last4(card.accountNo)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                TextButton(onClick = onOpenCard) { Text("التفاصيل") }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (card.image.isNotBlank()) {
+                CardImage(
+                    image = card.image,
+                    contentDescription = card.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            InfoRow(label = "الرصيد الحالي", value = "${card.balance}", bold = true)
+            InfoRow(label = "رصيد الفترة", value = "${card.periodBalance}")
+            InfoRow(label = "بداية الفترة", value = formatAhliDate(card.periodStart))
+            InfoRow(label = "نوع الحساب", value = card.accountType)
+            if (card.bankId.isNotBlank()) InfoRow(label = "البنك", value = card.bankId)
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+            Text("ملخص الحركات", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            InfoRow(label = "عدد الحركات", value = "${summary.count}")
+            InfoRow(label = "مجموع المبالغ", value = "${summary.total}")
+            InfoRow(label = "آخر حركة", value = summary.lastDate.ifBlank { "—" })
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenSmsRules) { Text("قواعد الرسائل") }
+                OutlinedButton(onClick = onToggleExpand) {
+                    Text(if (expanded) "إخفاء المصاريف" else "المصاريف")
+                }
+            }
+            if (expanded) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                AdminFeeSection(
+                    amount = adminFeeAmount,
+                    mode = adminFeeMode,
+                    onSave = onSaveAdminFee,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                TransferFeeSection(
+                    rules = cardRules,
+                    fees = cardTransferFees,
+                    onSave = onSaveTransferFee,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                Text("آخر الحركات", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                if (movements.isEmpty()) {
+                    Text(
+                        "لا توجد عمليات",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    movements.sortedByDescending { it.stamp }.take(10).forEach { m ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column {
+                                Text(m.purpose.ifBlank { m.type }, style = MaterialTheme.typography.bodyMedium)
+                                Text(m.dateTime, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(
+                                "${m.amount}",
+                                fontWeight = FontWeight.Bold,
+                                color = if (m.amount >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, bold: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}

@@ -11,15 +11,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +31,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,13 +41,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.engine.CentralEngine
 import com.amr.floosy.domain.model.CentralCard
 import com.amr.floosy.domain.model.CentralManual
 import com.amr.floosy.domain.model.CentralRule
 import com.amr.floosy.presentation.viewmodel.CentralViewModel
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,18 +66,44 @@ fun CentralScreen(
     val selectedId by viewModel.selectedCardId.collectAsStateWithLifecycle()
     val rules by viewModel.rules.collectAsStateWithLifecycle()
     val manuals by viewModel.manuals.collectAsStateWithLifecycle()
-    val balance by viewModel.balance.collectAsStateWithLifecycle()
+    val opening by viewModel.opening.collectAsStateWithLifecycle()
+    val salaryPosts by viewModel.salaryPosts.collectAsStateWithLifecycle()
+
+    val today = remember { CentralEngine.currentMonth() }
+    var ref by remember { mutableStateOf(today) }
 
     var showAddCard by remember { mutableStateOf(false) }
     var showAddRule by remember { mutableStateOf(false) }
     var showAddManual by remember { mutableStateOf(false) }
 
+    // أول كارت يُختار تلقائياً حتى يظهر جدول الشهر والقواعد والحركات
+    LaunchedEffect(cards, selectedId) {
+        if (selectedId.isNullOrBlank() && cards.isNotEmpty()) viewModel.selectCard(cards.first().id)
+    }
+
+    val openingBalance = opening?.balance ?: 0.0
+    val openingStart = opening?.start ?: 0L
+
+    val summary = remember(manuals, salaryPosts, ref, openingBalance, openingStart) {
+        CentralEngine.monthSummary(manuals, salaryPosts, ref, openingBalance, openingStart)
+    }
+    val salaryDayText = remember(salaryPosts, ref) {
+        CentralEngine.salaryDay(salaryPosts, ref)
+    }
+    val canNext = remember(ref, today) {
+        ref.year < today.year || (ref.year == today.year && ref.month < today.month)
+    }
+
     Scaffold(
-        topBar = { TopAppBar(title = { Text("المركزي", fontWeight = FontWeight.Bold) }) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { showAddCard = true }) {
-                Icon(Icons.Filled.Add, contentDescription = "إضافة كارت")
-            }
+        topBar = {
+            TopAppBar(
+                title = { Text("المركزي", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                    }
+                }
+            )
         }
     ) { padding ->
         LazyColumn(
@@ -75,70 +111,210 @@ fun CentralScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // ─── الكروت ───
             item {
                 Text("الكروت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
-            items(cards, key = { it.id }) { card ->
+            items(cards, key = { "card_${it.id}" }) { card ->
                 Card(
                     onClick = { viewModel.selectCard(card.id) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (card.id == selectedId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = if (card.id == selectedId) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        }
                     )
                 ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(card.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        IconButton(onClick = { onEditCard(card.id) }) { Icon(Icons.Filled.Edit, contentDescription = "تعديل") }
-                        IconButton(onClick = { viewModel.deleteCard(card.id) }) { Icon(Icons.Filled.Delete, contentDescription = "حذف") }
+                        IconButton(onClick = { onEditCard(card.id) }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+                        }
+                        IconButton(onClick = { viewModel.deleteCard(card.id) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "حذف")
+                        }
+                    }
+                }
+            }
+            item {
+                TextButton(onClick = { showAddCard = true }) { Text("+ إضافة كارت") }
+            }
+
+            // ─── التنقل بين الشهور ───
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { ref = CentralEngine.shiftMonth(ref, -1) }) { Text("السابق") }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            CentralEngine.monthLabel(ref),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = { ref = CentralEngine.shiftMonth(ref, 1) },
+                            enabled = canNext
+                        ) { Text("التالي") }
                     }
                 }
             }
 
-            if (selectedId != null) {
-                item { Spacer(Modifier.height(8.dp)) }
-                item {
-                    Text("القواعد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            // ─── بطاقة الشهر: الرصيد الحالي + السابق + حالة المرتب ───
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("الرصيد الحالي", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            CentralEngine.formatMoney(summary.total),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("الرصيد السابق", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    CentralEngine.formatMoney(summary.previous),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("الراتب", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    if (summary.hasSalary) "مسجل — يوم $salaryDayText" else "غير مسجل",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (summary.hasSalary) {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    }
+                                )
+                            }
+                        }
+                        if (summary.salaryMissing) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "برجاء تسجيل راتب الشهر لإتمام العمليات",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
-                items(rules, key = { it.id }) { rule ->
+            }
+
+            // ─── جدول عمليات الشهر ───
+            item {
+                Text(
+                    "عمليات ${CentralEngine.monthLabel(ref)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (summary.rows.isEmpty()) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text("لا توجد عمليات", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("لسه مفيش حركة في الفترة دي", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            } else {
+                item { OpTableHeader() }
+                items(summary.rows) { row -> OpTableRow(row) }
+            }
+            if (!selectedId.isNullOrBlank()) {
+                item {
+                    TextButton(onClick = { showAddManual = true }) { Text("+ إضافة حركة يدوية") }
+                }
+            }
+
+            // ─── الحركات اليدوية لكل الشهور (حذف) ───
+            if (!selectedId.isNullOrBlank() && manuals.isNotEmpty()) {
+                item {
+                    Text(
+                        "كل الحركات اليدوية (${manuals.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                items(manuals.sortedByDescending { CentralEngine.manualStamp(it) }, key = { "man_${it.id}" }) { m ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${rule.text} (${rule.kind})", modifier = Modifier.weight(1f))
-                            IconButton(onClick = { viewModel.deleteRule(rule.id) }) { Icon(Icons.Filled.Delete, contentDescription = "حذف") }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    formatSigned(m.amount),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    (if (m.purpose.isBlank()) "" else "${m.purpose}  •  ") +
+                                        CentralEngine.oneLine(m.dateTime),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            IconButton(onClick = { viewModel.deleteManual(m.id) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "حذف")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ─── قواعد الرسائل ───
+            if (!selectedId.isNullOrBlank()) {
+                item {
+                    Text(
+                        "القواعد (${rules.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                items(rules, key = { "rule_${it.id}" }) { rule ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(rule.text, modifier = Modifier.weight(1f))
+                            Text(
+                                rule.kind,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (rule.kind.contains("خصم")) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                            IconButton(onClick = { viewModel.deleteRule(rule.id) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "حذف")
+                            }
                         }
                     }
                 }
                 item {
                     TextButton(onClick = { showAddRule = true }) { Text("+ إضافة قاعدة") }
                 }
+            }
 
-                item { Spacer(Modifier.height(8.dp)) }
-                item {
-                    Text("الحركات اليدوية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                }
-                items(manuals, key = { it.id }) { m ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${m.amount}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                Text("${m.purpose}  ${m.dateTime}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            IconButton(onClick = { viewModel.deleteManual(m.id) }) { Icon(Icons.Filled.Delete, contentDescription = "حذف") }
-                        }
-                    }
-                }
-                item {
-                    TextButton(onClick = { showAddManual = true }) { Text("+ إضافة حركة") }
-                }
-
-                item { Spacer(Modifier.height(8.dp)) }
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("الرصيد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("$balance", style = MaterialTheme.typography.headlineSmall)
-                        }
-                    }
-                }
+            // ─── الإعدادات: الرصيد الافتتاحي وتاريخ البدء ───
+            item {
+                OpeningSettingsCard(
+                    openingBalance = openingBalance,
+                    openingStart = openingStart,
+                    onSaveBalance = { viewModel.saveOpeningBalance(it) },
+                    onSaveStart = { viewModel.saveOpeningStart(it) },
+                    onClearBalance = { viewModel.clearOpeningBalance() },
+                    onClearStart = { viewModel.clearOpeningStart() }
+                )
             }
         }
     }
@@ -154,30 +330,240 @@ fun CentralScreen(
             }
         )
     }
-    if (showAddRule && selectedId != null) {
+    val cardId = selectedId
+    if (showAddRule && cardId != null) {
+        val cid: String = cardId
         RuleDialog(
             onDismiss = { showAddRule = false },
             onConfirm = { text, kind ->
-                viewModel.addRule(CentralRule(id = UUID.randomUUID().toString(), centralCardId = selectedId!!, text = text, kind = kind))
+                if (text.isNotBlank()) {
+                    viewModel.addRule(
+                        CentralRule(
+                            id = UUID.randomUUID().toString(),
+                            centralCardId = cid,
+                            text = text.trim(),
+                            kind = kind
+                        )
+                    )
+                }
                 showAddRule = false
             }
         )
     }
-    if (showAddManual && selectedId != null) {
+    if (showAddManual && cardId != null) {
+        val cid: String = cardId
         ManualDialog(
+            defaultDateTime = defaultMonthDateTime(ref, today),
             onDismiss = { showAddManual = false },
             onConfirm = { amount, purpose, dateTime ->
-                viewModel.addManual(CentralManual(centralCardId = selectedId!!, amount = amount, purpose = purpose, dateTime = dateTime))
+                viewModel.addManual(
+                    CentralManual(
+                        centralCardId = cid,
+                        amount = amount,
+                        purpose = purpose,
+                        dateTime = dateTime,
+                        stamp = System.currentTimeMillis()
+                    )
+                )
                 showAddManual = false
             }
         )
     }
 }
 
-// helper to avoid typo
+// ─── جدول العمليات ───
 
 @Composable
-private fun SimpleInputDialog(title: String, label: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun OpTableHeader() {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            "التاريخ",
+            modifier = Modifier.weight(1.4f),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "النوع",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "المبلغ",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
+private fun OpTableRow(row: CentralEngine.CentralOpRow) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            CentralEngine.oneLine(row.dateTime),
+            modifier = Modifier.weight(1.4f),
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            row.type,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (row.isSalary) FontWeight.SemiBold else FontWeight.Normal
+        )
+        Text(
+            formatSigned(row.amount),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (row.amount < 0) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+// ─── كارت الإعدادات: الرصيد الافتتاحي وتاريخ البدء ───
+
+@Composable
+private fun OpeningSettingsCard(
+    openingBalance: Double,
+    openingStart: Long,
+    onSaveBalance: (Double) -> Unit,
+    onSaveStart: (Long) -> Unit,
+    onClearBalance: () -> Unit,
+    onClearStart: () -> Unit
+) {
+    var balanceText by remember(openingBalance) {
+        mutableStateOf(if (openingBalance != 0.0) String.format(Locale.US, "%.2f", openingBalance) else "")
+    }
+    var startText by remember(openingStart) {
+        mutableStateOf(
+            if (openingStart > 0L) CentralEngine.fmt(openingStart, CentralEngine.FMT) else ""
+        )
+    }
+    var balanceError by remember { mutableStateOf<String?>(null) }
+    var startError by remember { mutableStateOf<String?>(null) }
+    var showStartPicker by remember { mutableStateOf(false) }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "الإعدادات",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text("الرصيد الافتتاحي", style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = balanceText,
+                    onValueChange = { balanceText = it; balanceError = null },
+                    label = { Text("0.00") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = {
+                    if (balanceText.isBlank()) {
+                        balanceError = null
+                        onClearBalance()
+                    } else {
+                        val v = CentralEngine.parseAmount(balanceText)
+                        if (v == null) {
+                            balanceError = "اكتب المبلغ بالأرقام"
+                        } else {
+                            balanceError = null
+                            onSaveBalance(v)
+                        }
+                    }
+                }) { Text("حفظ") }
+            }
+            balanceError?.let { msg ->
+                Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+
+            Text("تاريخ بدء الاحتساب", style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = startText,
+                    onValueChange = { startText = it; startError = null },
+                    label = { Text("yyyy-MM-dd HH:mm") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    trailingIcon = {
+                        TextButton(onClick = { showStartPicker = true }) { Text("📅") }
+                    }
+                )
+                TextButton(onClick = {
+                    if (startText.isBlank()) {
+                        startError = null
+                        onClearStart()
+                    } else {
+                        val t = CentralEngine.parseDate(startText)
+                        if (t <= 0L) {
+                            startError = "أدخل تاريخ صحيح"
+                        } else {
+                            startError = null
+                            onSaveStart(t)
+                        }
+                    }
+                }) { Text("حفظ") }
+            }
+            startError?.let { msg ->
+                Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                if (openingStart > 0L) {
+                    "البدء من: ${CentralEngine.fmt(openingStart, CentralEngine.FMT)}"
+                } else {
+                    "تاريخ البدء: غير محدد"
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+
+    if (showStartPicker) {
+        DayPickerDialog(
+            initialMillis = stampToUtcMillis(openingStart),
+            onDismiss = { showStartPicker = false },
+            onPick = { millis ->
+                val stamp = utcMillisToLocalNoon(millis)
+                startText = CentralEngine.fmt(stamp, CentralEngine.FMT)
+                startError = null
+                onSaveStart(stamp)
+            }
+        )
+    }
+}
+
+// ─── نوافذ الإدخال ───
+
+@Composable
+private fun SimpleInputDialog(
+    title: String,
+    label: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
     var value by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -189,16 +575,30 @@ private fun SimpleInputDialog(title: String, label: String, onDismiss: () -> Uni
 }
 
 @Composable
-private fun RuleDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
+private fun RuleDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
     var text by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf("خصم") }
+    var kind by remember { mutableStateOf(CentralEngine.KIND_DEDUCT) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("إضافة قاعدة") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("النص") })
-                OutlinedTextField(value = kind, onValueChange = { kind = it }, label = { Text("النوع") })
+                OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("نص الرسالة") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = kind == CentralEngine.KIND_DEDUCT,
+                        onClick = { kind = CentralEngine.KIND_DEDUCT },
+                        label = { Text("خصم") }
+                    )
+                    FilterChip(
+                        selected = kind == CentralEngine.KIND_ADD,
+                        onClick = { kind = CentralEngine.KIND_ADD },
+                        label = { Text("اضافة") }
+                    )
+                }
             }
         },
         confirmButton = { TextButton(onClick = { onConfirm(text, kind) }) { Text("حفظ") } },
@@ -207,21 +607,198 @@ private fun RuleDialog(onDismiss: () -> Unit, onConfirm: (String, String) -> Uni
 }
 
 @Composable
-private fun ManualDialog(onDismiss: () -> Unit, onConfirm: (Double, String, String) -> Unit) {
-    var amount by remember { mutableStateOf("") }
+private fun ManualDialog(
+    defaultDateTime: String,
+    onDismiss: () -> Unit,
+    onConfirm: (Double, String, String) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var positive by remember { mutableStateOf(true) }
     var purpose by remember { mutableStateOf("") }
-    var dateTime by remember { mutableStateOf("") }
+    var dateTime by remember { mutableStateOf(defaultDateTime) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إضافة حركة") },
+        title = { Text("إضافة حركة يدوية") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("المبلغ") })
-                OutlinedTextField(value = purpose, onValueChange = { purpose = it }, label = { Text("الغرض") })
-                OutlinedTextField(value = dateTime, onValueChange = { dateTime = it }, label = { Text("التاريخ") })
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it; error = null },
+                        label = { Text("المبلغ") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = positive,
+                        onClick = { positive = true },
+                        label = { Text("+") }
+                    )
+                    FilterChip(
+                        selected = !positive,
+                        onClick = { positive = false },
+                        label = { Text("−") }
+                    )
+                }
+                OutlinedTextField(
+                    value = purpose,
+                    onValueChange = { purpose = it },
+                    label = { Text("الغرض") },
+                    placeholder = { Text("تحويل") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = dateTime,
+                    onValueChange = { dateTime = it; error = null },
+                    label = { Text("التاريخ") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        TextButton(onClick = { showPicker = true }) { Text("📅") }
+                    }
+                )
+                error?.let { msg ->
+                    Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(amount.toDoubleOrNull() ?: 0.0, purpose, dateTime) }) { Text("حفظ") } },
+        confirmButton = {
+            TextButton(onClick = {
+                val value = CentralEngine.parseAmount(amountText)
+                if (value == null || value <= 0.0) {
+                    error = "اكتب المبلغ بالأرقام"
+                    return@TextButton
+                }
+                if (CentralEngine.parseDate(dateTime) <= 0L) {
+                    error = "أدخل تاريخ صحيح"
+                    return@TextButton
+                }
+                error = null
+                val signed = if (positive) value else -value
+                onConfirm(
+                    signed,
+                    purpose.trim().ifEmpty { "تحويل" },
+                    CentralEngine.flat(dateTime)
+                )
+            }) { Text("حفظ") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
+
+    if (showPicker) {
+        DayPickerDialog(
+            initialMillis = dateToUtcMillis(dateTime),
+            onDismiss = { showPicker = false },
+            onPick = { millis ->
+                dateTime = utcMillisToDateStr(millis) + " 12:00"
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayPickerDialog(
+    initialMillis: Long?,
+    onDismiss: () -> Unit,
+    onPick: (Long) -> Unit
+) {
+    val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                pickerState.selectedDateMillis?.let { onPick(it) }
+                onDismiss()
+            }) { Text("تم") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    ) {
+        DatePicker(state = pickerState)
+    }
+}
+
+// ─── أدوات مساعدة ───
+
+private fun formatSigned(v: Double): String {
+    val sgn = if (v < 0) "− " else "+ "
+    return sgn + CentralEngine.formatMoney(Math.abs(v))
+}
+
+private fun defaultMonthDateTime(ref: CentralEngine.MonthRef, today: CentralEngine.MonthRef): String {
+    if (ref == today) return CentralEngine.now()
+    return String.format(Locale.US, "%04d-%02d-01 12:00", ref.year, ref.month + 1)
+}
+
+private fun utcMillisToDateStr(millis: Long): String {
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    utc.timeInMillis = millis
+    return String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        utc.get(Calendar.YEAR),
+        utc.get(Calendar.MONTH) + 1,
+        utc.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
+/** منتصف نهار اليوم المختار بالتوقيت المحلي — يتجنب مشاكل الحدود بين المناطق الزمنية. */
+private fun utcMillisToLocalNoon(millis: Long): Long {
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    utc.timeInMillis = millis
+    val cal = Calendar.getInstance()
+    cal.clear()
+    cal.set(
+        utc.get(Calendar.YEAR),
+        utc.get(Calendar.MONTH),
+        utc.get(Calendar.DAY_OF_MONTH),
+        12,
+        0,
+        0
+    )
+    return cal.timeInMillis
+}
+
+private fun dateToUtcMillis(dt: String): Long? {
+    val t = CentralEngine.parseDate(dt)
+    if (t <= 0L) return null
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = t
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    utc.clear()
+    utc.set(
+        cal.get(Calendar.YEAR),
+        cal.get(Calendar.MONTH),
+        cal.get(Calendar.DAY_OF_MONTH),
+        0,
+        0,
+        0
+    )
+    return utc.timeInMillis
+}
+
+private fun stampToUtcMillis(t: Long): Long? {
+    if (t <= 0L) return null
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = t
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    utc.clear()
+    utc.set(
+        cal.get(Calendar.YEAR),
+        cal.get(Calendar.MONTH),
+        cal.get(Calendar.DAY_OF_MONTH),
+        0,
+        0,
+        0
+    )
+    return utc.timeInMillis
 }

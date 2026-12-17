@@ -13,6 +13,10 @@ object FloosyNotifications {
 
     const val CHANNEL_SMS = "floosy_sms"
     const val CHANNEL_BALANCE = "floosy_balance"
+    const val CHANNEL_SCHED = "floosy_sched"
+    const val CHANNEL_REQUEST = "request_new"
+
+    private const val REQUEST_NOTIFY_ID = 9001
 
     /** إنشاء قنوات الإشعارات مرة واحدة (API 26+). */
     fun ensureChannels(context: Context) {
@@ -29,8 +33,20 @@ object FloosyNotifications {
                 "تنبيهات الأرصدة",
                 NotificationManager.IMPORTANCE_HIGH
             )
+            val sched = NotificationChannel(
+                CHANNEL_SCHED,
+                "التنبيهات المجدولة",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+            val request = NotificationChannel(
+                CHANNEL_REQUEST,
+                "الريكوست",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { setShowBadge(true) }
             manager.createNotificationChannel(sms)
             manager.createNotificationChannel(balance)
+            manager.createNotificationChannel(sched)
+            manager.createNotificationChannel(request)
         } catch (_: Exception) {
         }
     }
@@ -45,7 +61,42 @@ object FloosyNotifications {
         post(context, CHANNEL_SMS, title, text)
     }
 
-    private fun post(context: Context, channelId: String, title: String, text: String) {
+    /** إشعار بند مجدول مستحق — معرّفه مشتق من مفتاح البند حتى ينفرد كل بند بإشعاره. */
+    fun notifySched(context: Context, title: String, text: String, key: String) {
+        val id = (key.hashCode() and 0x7FFFFFFF)
+        post(context, CHANNEL_SCHED, title, text, id)
+    }
+
+    /** إشعار الريكوست (نظير RequestNotify.refresh): شارة + نص بعدد الرسائل الجديدة. */
+    fun notifyRequest(context: Context, count: Int) {
+        try {
+            ensureChannels(context)
+            val manager = NotificationManagerCompat.from(context)
+            if (count <= 0) {
+                manager.cancel(REQUEST_NOTIFY_ID)
+                return
+            }
+            if (!SmsPerm.hasNotificationPermission(context)) return
+            val builder = NotificationCompat.Builder(context, CHANNEL_REQUEST)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("الريكوست")
+                .setContentText("عندك $count رسايل جديدة")
+                .setNumber(count)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            manager.notify(REQUEST_NOTIFY_ID, builder.build())
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun post(
+        context: Context,
+        channelId: String,
+        title: String,
+        text: String,
+        idOverride: Int? = null
+    ) {
         try {
             if (!SmsPerm.hasNotificationPermission(context)) return
             ensureChannels(context)
@@ -56,7 +107,7 @@ object FloosyNotifications {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            val id = (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
+            val id = idOverride ?: (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
             NotificationManagerCompat.from(context).notify(id, builder.build())
         } catch (_: SecurityException) {
         } catch (_: Exception) {

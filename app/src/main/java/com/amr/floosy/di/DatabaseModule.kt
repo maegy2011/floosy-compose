@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.amr.floosy.data.local.FloosyDatabase
 import com.amr.floosy.data.local.MIGRATION_1_2
+import com.amr.floosy.data.local.MIGRATION_2_3
 import com.amr.floosy.data.local.dao.AdminFeeDao
 import com.amr.floosy.data.local.dao.BalanceAlertDao
 import com.amr.floosy.data.local.dao.BankCardDao
@@ -14,6 +15,8 @@ import com.amr.floosy.data.local.dao.CentralRuleDao
 import com.amr.floosy.data.local.dao.HomeTileDao
 import com.amr.floosy.data.local.dao.InstallmentPlanDao
 import com.amr.floosy.data.local.dao.NearMissDao
+import com.amr.floosy.data.local.dao.OpModeDao
+import com.amr.floosy.data.local.dao.OpMonthDao
 import com.amr.floosy.data.local.dao.OpeningDao
 import com.amr.floosy.data.local.dao.RequestMinDao
 import com.amr.floosy.data.local.dao.RequestTemplateDao
@@ -37,7 +40,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): FloosyDatabase =
         Room.databaseBuilder(context, FloosyDatabase::class.java, "floosy.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides fun provideBankCardDao(db: FloosyDatabase): BankCardDao = db.bankCardDao()
@@ -59,4 +62,6 @@ object DatabaseModule {
     @Provides fun provideHomeTileDao(db: FloosyDatabase): HomeTileDao = db.homeTileDao()
     @Provides fun provideOpeningDao(db: FloosyDatabase): OpeningDao = db.openingDao()
     @Provides fun provideSmsIgnoreDao(db: FloosyDatabase): SmsIgnoreDao = db.smsIgnoreDao()
+    @Provides fun provideOpModeDao(db: FloosyDatabase): OpModeDao = db.opModeDao()
+    @Provides fun provideOpMonthDao(db: FloosyDatabase): OpMonthDao = db.opMonthDao()
 }

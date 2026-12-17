@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- اللون الأبيض مقصود: IconKit يلوّنه بلون الثيم وقت التشغيل. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,6.1 H21 V7.9 H3 Z M7,3.9 H9 V10.1 H7 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,11.1 H21 V12.9 H3 Z M15,8.9 H17 V15.1 H15 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,16.1 H21 V17.9 H3 Z M10,13.9 H12 V20.1 H10 Z" />
+</vector>

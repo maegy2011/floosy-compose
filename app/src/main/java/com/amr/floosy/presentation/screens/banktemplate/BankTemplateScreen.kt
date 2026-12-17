@@ -1,0 +1,439 @@
+package com.amr.floosy.presentation.screens.banktemplate
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.amr.floosy.domain.model.AdminFee
+import com.amr.floosy.domain.model.BankCard
+import com.amr.floosy.domain.model.BankMovement
+import com.amr.floosy.domain.model.SmsRule
+import com.amr.floosy.domain.model.TransferFee
+import com.amr.floosy.domain.repository.AdminFeeRepository
+import com.amr.floosy.domain.repository.BankCardRepository
+import com.amr.floosy.domain.repository.BankMovementRepository
+import com.amr.floosy.domain.repository.HomeTileRepository
+import com.amr.floosy.domain.repository.SmsRuleRepository
+import com.amr.floosy.domain.repository.TransferFeeRepository
+import com.amr.floosy.presentation.components.AdminFeeSection
+import com.amr.floosy.presentation.components.CardGalleryItem
+import com.amr.floosy.presentation.components.CardGalleryStrip
+import com.amr.floosy.presentation.components.CardImage
+import com.amr.floosy.presentation.components.TransferFeeSection
+import com.amr.floosy.presentation.viewmodel.MovementSummary
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+
+/**
+ * شاشة قالب البنك العام (نظير BankTemplateActivity): نفس محرك بنك الأهلي —
+ * كروت البنك المحدد بأرصدتها وملخص حركاتها ومصاريفها الإدارية ومصاريف التحويل.
+ */
+@HiltViewModel
+class BankTemplateViewModel @Inject constructor(
+    private val bankCardRepository: BankCardRepository,
+    private val bankMovementRepository: BankMovementRepository,
+    private val adminFeeRepository: AdminFeeRepository,
+    private val transferFeeRepository: TransferFeeRepository,
+    private val smsRuleRepository: SmsRuleRepository,
+    private val homeTileRepository: HomeTileRepository,
+) : ViewModel() {
+
+    private val _cards = MutableStateFlow<List<BankCard>>(emptyList())
+    val cards: StateFlow<List<BankCard>> = _cards.asStateFlow()
+
+    private val _title = MutableStateFlow("بنك")
+    val title: StateFlow<String> = _title.asStateFlow()
+
+    private val _adminFees = MutableStateFlow<Map<String, AdminFee>>(emptyMap())
+    val adminFees: StateFlow<Map<String, AdminFee>> = _adminFees.asStateFlow()
+
+    private val _rules = MutableStateFlow<Map<String, List<SmsRule>>>(emptyMap())
+    val rules: StateFlow<Map<String, List<SmsRule>>> = _rules.asStateFlow()
+
+    private val _transferFees = MutableStateFlow<Map<String, List<TransferFee>>>(emptyMap())
+    val transferFees: StateFlow<Map<String, List<TransferFee>>> = _transferFees.asStateFlow()
+
+    private val _summaries = MutableStateFlow<Map<String, MovementSummary>>(emptyMap())
+    val summaries: StateFlow<Map<String, MovementSummary>> = _summaries.asStateFlow()
+
+    private var boundBankId: String? = null
+
+    /** ربط الشاشة ببنك محدد: يحمّل الاسم من بلاطة الرئيسية ثم يتابع كروت البنك. */
+    fun bind(bankId: String) {
+        if (bankId.isBlank()) return
+        if (boundBankId == bankId) return
+        boundBankId = bankId
+        viewModelScope.launch {
+            _title.value = runCatching {
+                homeTileRepository.getAllOnce()
+                    .firstOrNull { it.refId == bankId || it.id == bankId }
+                    ?.title
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull() ?: "بنك"
+            runCatching {
+                bankCardRepository.getByBank(bankId).collectLatest { list ->
+                    _cards.value = list
+                    reload(list)
+                }
+            }
+        }
+    }
+
+    private suspend fun reload(list: List<BankCard>) {
+        val feeMap = mutableMapOf<String, AdminFee>()
+        val rulesMap = mutableMapOf<String, List<SmsRule>>()
+        val transferMap = mutableMapOf<String, List<TransferFee>>()
+        val summaryMap = mutableMapOf<String, MovementSummary>()
+        for (card in list) {
+            feeMap[card.id] = runCatching { adminFeeRepository.get(card.id) }.getOrNull()
+                ?: AdminFee(cardId = card.id)
+            rulesMap[card.id] = runCatching { smsRuleRepository.getByCardOnce(card.id) }
+                .getOrDefault(emptyList())
+            transferMap[card.id] = runCatching {
+                transferFeeRepository.getByBank(feeKeyOf(card)).first()
+            }.getOrDefault(emptyList())
+            val movements = runCatching { bankMovementRepository.getByCard(card.id).first() }
+                .getOrDefault(emptyList())
+            summaryMap[card.id] = MovementSummary(
+                count = movements.size,
+                total = movements.sumOf { it.amount },
+                lastDate = movements.maxByOrNull { it.stamp }?.dateTime.orEmpty(),
+            )
+        }
+        _adminFees.value = feeMap
+        _rules.value = rulesMap
+        _transferFees.value = transferMap
+        _summaries.value = summaryMap
+    }
+
+    fun reloadNow() {
+        viewModelScope.launch { reload(_cards.value) }
+    }
+
+    fun movementsFor(cardId: String?): Flow<List<BankMovement>> =
+        if (cardId.isNullOrBlank()) flowOf(emptyList()) else bankMovementRepository.getByCard(cardId)
+
+    fun saveAdminFee(cardId: String, amount: Double, mode: Int) {
+        viewModelScope.launch {
+            val history = _adminFees.value[cardId]?.history ?: ""
+            runCatching {
+                adminFeeRepository.upsert(
+                    AdminFee(cardId = cardId, amount = amount, mode = mode, history = history)
+                )
+            }
+            reload(_cards.value)
+        }
+    }
+
+    fun saveTransferFee(card: BankCard, targetKey: String, mode: Int, value: Double) {
+        viewModelScope.launch {
+            runCatching {
+                transferFeeRepository.upsert(
+                    TransferFee(bankId = feeKeyOf(card), targetKey = targetKey, mode = mode, value = value)
+                )
+            }
+            reload(_cards.value)
+        }
+    }
+
+    companion object {
+        fun feeKeyOf(card: BankCard): String =
+            card.bankId.takeIf { it.isNotBlank() } ?: card.id
+    }
+}
+
+private fun formatTemplateDate(millis: Long): String {
+    if (millis <= 0L) return "غير محدد"
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+}
+
+private fun templateLast4(accountNo: String): String {
+    val t = accountNo.trim()
+    return if (t.length <= 4) t else t.takeLast(4)
+}
+
+/**
+ * شاشة بنك بقالب عام: الكروت مرتبطة بمعرّف البنك، مع الأرصدة وملخص الحركات
+ * وروابط قواعد الرسائل وتفاصيل الكارت وتعديل المصاريف الإدارية والتحويل.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BankTemplateScreen(
+    bankId: String,
+    onBack: () -> Unit,
+    onCardClick: (String) -> Unit = {},
+    onNavigate: (String) -> Unit = {},
+) {
+    val vm: BankTemplateViewModel = hiltViewModel()
+    val cards by vm.cards.collectAsStateWithLifecycle()
+    val title by vm.title.collectAsStateWithLifecycle()
+    val adminFees by vm.adminFees.collectAsStateWithLifecycle()
+    val rules by vm.rules.collectAsStateWithLifecycle()
+    val transferFees by vm.transferFees.collectAsStateWithLifecycle()
+    val summaries by vm.summaries.collectAsStateWithLifecycle()
+
+    var expandedCardId by remember { mutableStateOf<String?>(null) }
+    val expandedMovementsFlow = remember(expandedCardId) { vm.movementsFor(expandedCardId) }
+    val expandedMovements by expandedMovementsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    LaunchedEffect(bankId) { vm.bind(bankId) }
+    LaunchedEffect(Unit) { vm.reloadNow() }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    "الكروت والمصاريف",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            item {
+                CardGalleryStrip(
+                    items = cards.map { c ->
+                        CardGalleryItem(
+                            id = c.id,
+                            name = c.name,
+                            subtitle = "رقم الحساب: ****${templateLast4(c.accountNo)}",
+                            image = c.image,
+                        )
+                    },
+                    onItemClick = { item -> onCardClick(item.id) },
+                )
+            }
+            if (cards.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("لا توجد كروت لهذا البنك", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+            items(cards, key = { it.id }) { card ->
+                TemplateCard(
+                    card = card,
+                    summary = summaries[card.id] ?: MovementSummary(),
+                    adminFeeAmount = adminFees[card.id]?.amount ?: 0.0,
+                    adminFeeMode = adminFees[card.id]?.mode ?: 0,
+                    cardRules = rules[card.id].orEmpty(),
+                    cardTransferFees = transferFees[card.id].orEmpty(),
+                    expanded = expandedCardId == card.id,
+                    movements = if (expandedCardId == card.id) expandedMovements else emptyList(),
+                    onToggleExpand = {
+                        expandedCardId = if (expandedCardId == card.id) null else card.id
+                    },
+                    onSaveAdminFee = { amount, mode -> vm.saveAdminFee(card.id, amount, mode) },
+                    onSaveTransferFee = { targetKey, mode, value ->
+                        vm.saveTransferFee(card, targetKey, mode, value)
+                    },
+                    onOpenSmsRules = { onNavigate("sms_rules/${card.id}") },
+                    onOpenCard = { onCardClick(card.id) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TemplateCard(
+    card: BankCard,
+    summary: MovementSummary,
+    adminFeeAmount: Double,
+    adminFeeMode: Int,
+    cardRules: List<SmsRule>,
+    cardTransferFees: List<TransferFee>,
+    expanded: Boolean,
+    movements: List<BankMovement>,
+    onToggleExpand: () -> Unit,
+    onSaveAdminFee: (Double, Int) -> Unit,
+    onSaveTransferFee: (String, Int, Double) -> Unit,
+    onOpenSmsRules: () -> Unit,
+    onOpenCard: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        card.name.ifBlank { "بدون اسم" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "رقم الحساب: ****${templateLast4(card.accountNo)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                TextButton(onClick = onOpenCard) { Text("التفاصيل") }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (card.image.isNotBlank()) {
+                CardImage(
+                    image = card.image,
+                    contentDescription = card.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            TemplateInfoRow(label = "الرصيد الحالي", value = "${card.balance}", bold = true)
+            TemplateInfoRow(label = "رصيد الفترة", value = "${card.periodBalance}")
+            TemplateInfoRow(label = "بداية الفترة", value = formatTemplateDate(card.periodStart))
+            TemplateInfoRow(label = "نوع الحساب", value = card.accountType)
+            if (card.bankId.isNotBlank()) TemplateInfoRow(label = "البنك", value = card.bankId)
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+            Text("ملخص الحركات", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            TemplateInfoRow(label = "عدد الحركات", value = "${summary.count}")
+            TemplateInfoRow(label = "مجموع المبالغ", value = "${summary.total}")
+            TemplateInfoRow(label = "آخر حركة", value = summary.lastDate.ifBlank { "—" })
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenSmsRules) { Text("قواعد الرسائل") }
+                OutlinedButton(onClick = onToggleExpand) {
+                    Text(if (expanded) "إخفاء المصاريف" else "المصاريف")
+                }
+            }
+            if (expanded) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                AdminFeeSection(
+                    amount = adminFeeAmount,
+                    mode = adminFeeMode,
+                    onSave = onSaveAdminFee,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                TransferFeeSection(
+                    rules = cardRules,
+                    fees = cardTransferFees,
+                    onSave = onSaveTransferFee,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                Text("آخر الحركات", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                if (movements.isEmpty()) {
+                    Text(
+                        "لا توجد عمليات",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    movements.sortedByDescending { it.stamp }.take(10).forEach { m ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column {
+                                Text(m.purpose.ifBlank { m.type }, style = MaterialTheme.typography.bodyMedium)
+                                Text(m.dateTime, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(
+                                "${m.amount}",
+                                fontWeight = FontWeight.Bold,
+                                color = if (m.amount >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplateInfoRow(label: String, value: String, bold: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}

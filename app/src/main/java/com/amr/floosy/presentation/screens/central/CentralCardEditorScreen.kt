@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.engine.CentralEngine
 import com.amr.floosy.domain.model.CentralCard
 import com.amr.floosy.domain.model.CentralRule
 import com.amr.floosy.presentation.viewmodel.CentralViewModel
@@ -54,7 +56,7 @@ fun CentralCardEditorScreen(
 
     var name by remember(selectedCard) { mutableStateOf(selectedCard?.name ?: "") }
     var newRuleText by remember { mutableStateOf("") }
-    var newRuleKind by remember { mutableStateOf("خصم") }
+    var newRuleKind by remember { mutableStateOf(CentralEngine.KIND_DEDUCT) }
 
     Scaffold(topBar = { TopAppBar(title = { Text(if (cardId == null) "إضافة كارت مركزي" else "تعديل كارت مركزي") }) }) { padding ->
         Column(
@@ -71,19 +73,30 @@ fun CentralCardEditorScreen(
             Spacer(Modifier.height(8.dp))
             Text("القواعد", style = androidx.compose.material3.MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = newRuleText, onValueChange = { newRuleText = it }, label = { Text("نص القاعدة") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = newRuleKind, onValueChange = { newRuleKind = it }, label = { Text("نوع") }, modifier = Modifier.weight(0.5f))
+                FilterChip(
+                    selected = newRuleKind == CentralEngine.KIND_DEDUCT,
+                    onClick = { newRuleKind = CentralEngine.KIND_DEDUCT },
+                    label = { Text("خصم") },
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+                FilterChip(
+                    selected = newRuleKind == CentralEngine.KIND_ADD,
+                    onClick = { newRuleKind = CentralEngine.KIND_ADD },
+                    label = { Text("اضافة") },
+                    modifier = Modifier.padding(start = 8.dp)
+                )
             }
             Button(onClick = {
                 val cid = cardId ?: selectedCard?.id
-                if (!cid.isNullOrBlank() && newRuleText.isNotBlank()) {
+                if (cid != null && cid.isNotBlank() && newRuleText.isNotBlank()) {
                     viewModel.addRule(CentralRule(id = UUID.randomUUID().toString(), centralCardId = cid, text = newRuleText, kind = newRuleKind))
                     newRuleText = ""
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("إضافة قاعدة") }
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(rules, key = { it.id }) { rule ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

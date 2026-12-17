@@ -208,6 +208,40 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
                 }
             }
 
+            // ─── أدوات الرسائل والتنبيهات ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        "الرسائل والتنبيهات",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate("sms_classify") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("تصنيف الرسائل حسب المرسل") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate("near_miss") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("رسائل قريبة من القالب") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate("sms_ignore") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("الرسائل المتجاهلة") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate("balance_alerts") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("تنبيهات الأرصدة") }
+                }
+            }
+
             // ─── إذن الرسائل ───
             Card(
                 modifier = Modifier.fillMaxWidth(),

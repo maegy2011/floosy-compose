@@ -7,8 +7,10 @@ import android.telephony.SmsMessage
 import com.amr.floosy.data.SmsParser
 import com.amr.floosy.data.notification.FloosyNotifications
 import com.amr.floosy.domain.model.BalanceAlert
+import com.amr.floosy.domain.model.NearMiss
 import com.amr.floosy.domain.model.SmsRule
 import com.amr.floosy.domain.repository.BalanceAlertRepository
+import com.amr.floosy.domain.repository.NearMissRepository
 import com.amr.floosy.domain.repository.SmsRuleRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -18,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * مستقبل رسائل SMS: يطهّر كاش القارئ، يطابق قواعد الرسائل،
@@ -31,6 +34,7 @@ class SmsReceiver : BroadcastReceiver() {
     interface SmsReceiverEntryPoint {
         fun smsRuleRepository(): SmsRuleRepository
         fun balanceAlertRepository(): BalanceAlertRepository
+        fun nearMissRepository(): NearMissRepository
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -94,10 +98,38 @@ class SmsReceiver : BroadcastReceiver() {
                         "رسالة $kind",
                         body.take(200)
                     )
+                    continue
+                }
+                // قريبة غير مطابقة (ناقص جزء أو 95%+) تتسجل للمراجعة
+                runCatching {
+                    if (SmsRuleMatcher.isNearMiss(rule.text, body)) {
+                        recordNearMiss(entry, rule, body)
+                    }
                 }
             }
         } catch (_: Exception) {
         }
+    }
+
+    /** تسجيل رسالة قريبة بلا تكرار: نفس النطاق + نفس القاعدة + نفس النص = مرة واحدة. */
+    private suspend fun recordNearMiss(
+        entry: SmsReceiverEntryPoint,
+        rule: SmsRule,
+        body: String
+    ) {
+        val repo = entry.nearMissRepository()
+        val scope = rule.cardId.ifBlank { "central" }
+        val existing = runCatching { repo.getAll().first() }.getOrElse { emptyList() }
+        if (existing.any { it.scope == scope && it.ruleId == rule.id && it.body == body }) return
+        repo.insert(
+            NearMiss(
+                id = "m" + UUID.randomUUID().toString().replace("-", ""),
+                scope = scope,
+                ruleId = rule.id,
+                body = body,
+                stamp = System.currentTimeMillis()
+            )
+        )
     }
 
     private suspend fun checkBalanceAlerts(

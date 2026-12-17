@@ -10,9 +10,29 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.amr.floosy.data.settings.AppPreferences
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+
+/** يقرأ الوضع الداكن المحفوظ في AppPreferences حتى يتحكم في الثيم من شاشة الإعدادات. */
+@HiltViewModel
+class ThemeViewModel @Inject constructor(
+    appPreferences: AppPreferences
+) : ViewModel() {
+    val darkTheme: StateFlow<Boolean> = appPreferences.darkTheme
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+}
 
 private val LightColorScheme = lightColorScheme(
     primary = Primary, onPrimary = OnPrimary,
@@ -48,14 +68,20 @@ private val DarkColorScheme = darkColorScheme(
 fun FloosyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
+    followStoredPreference: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    // الوضع الداكن المحفوظ من شاشة الإعدادات يتجاوز قيمة النظام افتراضيًا.
+    val themeViewModel: ThemeViewModel = hiltViewModel()
+    val storedDark by themeViewModel.darkTheme.collectAsStateWithLifecycle()
+    val useDark = if (followStoredPreference) storedDark else darkTheme
+
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColorScheme
+        useDark -> DarkColorScheme
         else -> LightColorScheme
     }
     val view = LocalView.current
@@ -63,7 +89,7 @@ fun FloosyTheme(
         SideEffect {
             val window = (view.context as Activity).window
             WindowCompat.setDecorFitsSystemWindows(window, false)
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !useDark
         }
     }
     MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)

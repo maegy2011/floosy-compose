@@ -14,6 +14,8 @@ import com.amr.floosy.data.local.dao.CentralRuleDao
 import com.amr.floosy.data.local.dao.HomeTileDao
 import com.amr.floosy.data.local.dao.InstallmentPlanDao
 import com.amr.floosy.data.local.dao.NearMissDao
+import com.amr.floosy.data.local.dao.OpModeDao
+import com.amr.floosy.data.local.dao.OpMonthDao
 import com.amr.floosy.data.local.dao.OpeningDao
 import com.amr.floosy.data.local.dao.RequestMinDao
 import com.amr.floosy.data.local.dao.RequestTemplateDao
@@ -33,6 +35,8 @@ import com.amr.floosy.data.local.entity.CentralRuleEntity
 import com.amr.floosy.data.local.entity.HomeTileEntity
 import com.amr.floosy.data.local.entity.InstallmentPlanEntity
 import com.amr.floosy.data.local.entity.NearMissEntity
+import com.amr.floosy.data.local.entity.OpModeEntity
+import com.amr.floosy.data.local.entity.OpMonthEntity
 import com.amr.floosy.data.local.entity.OpeningEntity
 import com.amr.floosy.data.local.entity.RequestMinEntity
 import com.amr.floosy.data.local.entity.RequestTemplateEntity
@@ -63,9 +67,11 @@ import com.amr.floosy.data.local.entity.VisaCardEntity
         BalanceAlertEntity::class,
         HomeTileEntity::class,
         OpeningEntity::class,
-        SmsIgnoreEntity::class
+        SmsIgnoreEntity::class,
+        OpModeEntity::class,
+        OpMonthEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class FloosyDatabase : RoomDatabase() {
@@ -88,6 +94,8 @@ abstract class FloosyDatabase : RoomDatabase() {
     abstract fun homeTileDao(): HomeTileDao
     abstract fun openingDao(): OpeningDao
     abstract fun smsIgnoreDao(): SmsIgnoreDao
+    abstract fun opModeDao(): OpModeDao
+    abstract fun opMonthDao(): OpMonthDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -100,5 +108,12 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `home_tiles` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `title` TEXT NOT NULL, `refId` TEXT NOT NULL, `iconPath` TEXT NOT NULL, `iconRes` INTEGER NOT NULL, `position` INTEGER NOT NULL, `locked` INTEGER NOT NULL, PRIMARY KEY(`id`))")
         db.execSQL("CREATE TABLE IF NOT EXISTS `openings` (`scope` TEXT NOT NULL, `start` INTEGER NOT NULL, `balance` REAL NOT NULL, PRIMARY KEY(`scope`))")
         db.execSQL("CREATE TABLE IF NOT EXISTS `sms_ignores` (`key` TEXT NOT NULL, `stamp` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `op_modes` (`id` TEXT NOT NULL, `bank` TEXT NOT NULL, `opKey` TEXT NOT NULL, `mode` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `op_months` (`id` TEXT NOT NULL, `cardId` TEXT NOT NULL, `opKey` TEXT NOT NULL, `month` TEXT NOT NULL, PRIMARY KEY(`id`))")
     }
 }

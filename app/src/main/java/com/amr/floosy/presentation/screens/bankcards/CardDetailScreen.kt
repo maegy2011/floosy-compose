@@ -1,7 +1,5 @@
 package com.amr.floosy.presentation.screens.bankcards
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -23,9 +22,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -34,18 +35,38 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
-import com.amr.floosy.domain.model.BankMovement
+import com.amr.floosy.domain.engine.OpLineEngine
+import com.amr.floosy.domain.model.BankCard
+import com.amr.floosy.presentation.components.AdminFeeSection
+import com.amr.floosy.presentation.components.CardImage
+import com.amr.floosy.presentation.components.OpLineMenu
+import com.amr.floosy.presentation.components.TransferFeeSection
 import com.amr.floosy.presentation.viewmodel.BankCardViewModel
+import com.amr.floosy.presentation.viewmodel.BankFeesViewModel
+import com.amr.floosy.presentation.viewmodel.OpModeViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun formatCardDate(millis: Long): String {
+    if (millis <= 0L) return "غير محدد"
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+}
+
+private fun feeKeyOf(card: BankCard?, cardId: String): String {
+    val bank = card?.bankId.orEmpty()
+    return if (bank.isNotBlank()) bank else cardId
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,22 +74,41 @@ fun CardDetailScreen(
     cardId: String,
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
+    onNavigate: (String) -> Unit = {},
 ) {
     val vm: BankCardViewModel = hiltViewModel()
-    val scope = rememberCoroutineScope()
+    val feesVm: BankFeesViewModel = hiltViewModel()
+    val opVm: OpModeViewModel = hiltViewModel()
     val card by vm.selectedCard.collectAsStateWithLifecycle()
     val movements by vm.movementRepository.getByCard(cardId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val opModes by opVm.modes.collectAsStateWithLifecycle()
+    val modeMap = remember(opModes) { opModes.associate { it.id to it.mode } }
+    // الوضع 2 = إخفاء السطر من القائمة؛ الوضع 1 يظل ظاهرًا بدون احتساب.
+    val visibleMovements = remember(movements, modeMap, cardId) {
+        movements.filter { m ->
+            val key = OpLineEngine.opKey(m.dateTime, m.amount, m.type)
+            val mode = modeMap[OpLineEngine.modeId(cardId, key)] ?: OpLineEngine.MODE_NORMAL
+            OpLineEngine.isVisible(mode)
+        }
+    }
+    val adminFee by feesVm.adminFee.collectAsStateWithLifecycle()
+    val rules by feesVm.rules.collectAsStateWithLifecycle()
+    val transferFees by feesVm.transferFees.collectAsStateWithLifecycle()
 
     LaunchedEffect(cardId) { vm.selectCard(cardId) }
+    LaunchedEffect(card) {
+        feesVm.load(cardId, feeKeyOf(card, cardId))
+    }
 
     var showAdd by remember { mutableStateOf(false) }
     var amountText by remember { mutableStateOf("") }
     var purposeText by remember { mutableStateOf("") }
+    var addError by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(card?.name ?: "تفاصيل الكارت", fontWeight = FontWeight.Bold) },
+                title = { Text(card?.name?.ifBlank { "تفاصيل الكارت" } ?: "تفاصيل الكارت", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
@@ -87,48 +127,121 @@ fun CardDetailScreen(
             }
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            card?.let { c ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp).animateContentSize(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { vectorImage(card) }
+            item {
+                val c = card
+                if (c != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(c.name.ifBlank { "بدون اسم" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(4.dp))
+                            Text("الحساب: ${c.accountNo}")
+                            Text("النوع: ${c.accountType}")
+                            if (c.bankId.isNotBlank()) Text("البنك: ${c.bankId}")
+                            if (c.message.isNotBlank()) Text("ملاحظة: ${c.message}")
+                            Spacer(Modifier.height(8.dp))
+                            Text("الرصيد: ${c.balance}", fontWeight = FontWeight.Bold)
+                            Text("رصيد الفترة: ${c.periodBalance}")
+                            Text("بداية الفترة: ${formatCardDate(c.periodStart)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                } else {
+                    Text("جاري تحميل الكارت...", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    OutlinedButton(
+                        onClick = { onNavigate("sms_rules/$cardId") },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("قواعد الرسائل") }
+                    OutlinedButton(
+                        onClick = { onEdit(cardId) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("تعديل الكارت") }
+                }
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text(c.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        Text("الحساب: ${c.accountNo}")
-                        Text("النوع: ${c.accountType}")
+                        Text("المصاريف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
-                        Text("الرصيد: ${c.balance}", fontWeight = FontWeight.Bold)
-                        Text("رصيد الفترة: ${c.periodBalance}")
+                        AdminFeeSection(
+                            amount = adminFee?.amount ?: 0.0,
+                            mode = adminFee?.mode ?: 0,
+                            onSave = { amount, mode -> feesVm.saveAdminFee(cardId, amount, mode) },
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(12.dp))
+                        TransferFeeSection(
+                            rules = rules,
+                            fees = transferFees,
+                            onSave = { targetKey, mode, value ->
+                                feesVm.saveTransferFee(feeKeyOf(card, cardId), targetKey, mode, value)
+                            },
+                        )
                     }
                 }
             }
-            Text(
-                "الحركات",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(movements, key = { it.movementId }) { m ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column {
-                                Text(m.purpose.ifBlank { m.type }, fontWeight = FontWeight.SemiBold)
-                                Text(m.dateTime, style = MaterialTheme.typography.bodySmall)
+            item { CardOpeningSection(scope = cardId) }
+            item {
+                Text(
+                    "الحركات",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (visibleMovements.isEmpty()) {
+                item {
+                    Text(
+                        "لا توجد حركات",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(visibleMovements, key = { it.movementId }) { m ->
+                val opKey = OpLineEngine.opKey(m.dateTime, m.amount, m.type)
+                val mode = modeMap[OpLineEngine.modeId(cardId, opKey)] ?: OpLineEngine.MODE_NORMAL
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(m.purpose.ifBlank { m.type }, fontWeight = FontWeight.SemiBold)
+                            Text(m.dateTime, style = MaterialTheme.typography.bodySmall)
+                            if (OpLineEngine.isViewOnly(mode)) {
+                                Text(
+                                    "بدون احتساب",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "${m.amount}",
                                 fontWeight = FontWeight.Bold,
                                 color = if (m.amount >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                            OpLineMenu(
+                                currentMode = mode,
+                                onSelected = { newMode -> opVm.setMode(cardId, opKey, newMode) },
                             )
                         }
                     }
@@ -147,6 +260,8 @@ fun CardDetailScreen(
                         value = amountText,
                         onValueChange = { amountText = it },
                         label = { Text("المبلغ") },
+                        isError = addError.isNotBlank(),
+                        supportingText = { if (addError.isNotBlank()) Text(addError) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
@@ -160,19 +275,12 @@ fun CardDetailScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
-                    scope.launch {
-                        vm.movementRepository.insert(
-                            BankMovement(
-                                cardId = cardId,
-                                amount = amount,
-                                account = card?.accountNo ?: "",
-                                type = "يدوي",
-                                dateTime = "",
-                                stamp = System.currentTimeMillis(),
-                                purpose = purposeText,
-                            ),
-                        )
+                    val amount = amountText.trim().toDoubleOrNull()
+                    if (amount == null) {
+                        addError = "اكتب المبلغ بالأرقام"
+                    } else {
+                        addError = ""
+                        vm.addMovement(card, cardId, amount, purposeText)
                         amountText = ""
                         purposeText = ""
                         showAdd = false
@@ -182,6 +290,19 @@ fun CardDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showAdd = false }) { Text("إلغاء") }
             },
+        )
+    }
+}
+
+/** صورة الكارت أعلى شاشة التفاصيل (تُخفى لو مفيش صورة). */
+@Composable
+private fun vectorImage(card: BankCard?) {
+    val image = card?.image.orEmpty()
+    if (image.isNotBlank()) {
+        CardImage(
+            image = image,
+            contentDescription = card?.name,
+            modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)),
         )
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
@@ -33,12 +34,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
+import com.amr.floosy.presentation.components.CardImage
 import com.amr.floosy.presentation.viewmodel.VisaCardViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,6 +47,7 @@ fun VisaCardsScreen(
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
+    onMonths: (String) -> Unit = {},
 ) {
     val vm: VisaCardViewModel = hiltViewModel()
     val cards by vm.cards.collectAsStateWithLifecycle()
@@ -89,31 +90,28 @@ fun VisaCardsScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Column {
-                        if (card.image.isNotBlank()) {
-                            AsyncImage(
-                                model = card.image,
-                                contentDescription = card.name,
-                                modifier = Modifier.fillMaxWidth().height(120.dp),
-                                contentScale = ContentScale.Crop,
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().height(120.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("لا صورة")
-                            }
-                        }
+                        CardImage(
+                            image = card.image,
+                            contentDescription = card.name,
+                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                        )
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(card.name.ifBlank { "بدون اسم" }, fontWeight = FontWeight.SemiBold)
                             Text("الحساب: ${card.accountNo}", style = MaterialTheme.typography.bodySmall)
                             Text("الرصيد: ${card.balance}", style = MaterialTheme.typography.bodySmall)
+                            Text("النوع: ${card.accountType}", style = MaterialTheme.typography.bodySmall)
+                            if (card.periodStart > 0L) {
+                                Text("رصيد الفترة: ${card.periodBalance}", style = MaterialTheme.typography.bodySmall)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 IconButton(onClick = { onEdit(card.id) }) {
                                     Icon(Icons.Filled.Edit, contentDescription = "تعديل")
                                 }
                                 IconButton(onClick = { vm.delete(card) }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
+                                }
+                                IconButton(onClick = { onMonths(card.id) }) {
+                                    Icon(Icons.Filled.DateRange, contentDescription = "كشوف الفواتير")
                                 }
                             }
                         }

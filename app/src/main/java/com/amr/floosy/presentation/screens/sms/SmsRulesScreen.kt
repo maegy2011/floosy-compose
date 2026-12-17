@@ -54,6 +54,7 @@ fun SmsRulesScreen(
     viewModel: SmsRulesViewModel = hiltViewModel(),
 ) {
     val rules by viewModel.rules.collectAsStateWithLifecycle()
+    val preview by viewModel.preview.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
 
     LaunchedEffect(cardId) {
@@ -129,8 +130,12 @@ fun SmsRulesScreen(
     if (showAdd) {
         var text by remember { mutableStateOf("") }
         var kind by remember { mutableStateOf("خصم") }
+        LaunchedEffect(text) { viewModel.preview(text) }
         AlertDialog(
-            onDismissRequest = { showAdd = false },
+            onDismissRequest = {
+                showAdd = false
+                viewModel.resetPreview()
+            },
             title = { Text("إضافة قاعدة رسالة") },
             text = {
                 Column {
@@ -140,6 +145,24 @@ fun SmsRulesScreen(
                         label = { Text("نص الرسالة أو القالب (# بين الأجزاء)") },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (text.isBlank()) "اكتب نص الرسالة لمعاينة المطابقة"
+                            else "${preview.matched} رسالة مطابقة" +
+                                (if (preview.near > 0) " · ${preview.near} قريبة غير مطابقة" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (text.isNotBlank() && preview.matched == 0)
+                                MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (text.isNotBlank()) {
+                            TextButton(onClick = { text = viewModel.autoTemplate(text) }) {
+                                Text("قالب تلقائي")
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
@@ -174,12 +197,16 @@ fun SmsRulesScreen(
                         if (text.isNotBlank()) {
                             viewModel.add(text, kind)
                             showAdd = false
+                            viewModel.resetPreview()
                         }
                     }
                 ) { Text("إضافة") }
             },
             dismissButton = {
-                TextButton(onClick = { showAdd = false }) { Text("إلغاء") }
+                TextButton(onClick = {
+                    showAdd = false
+                    viewModel.resetPreview()
+                }) { Text("إلغاء") }
             },
         )
     }

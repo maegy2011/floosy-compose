@@ -1,24 +1,48 @@
 package com.amr.floosy.presentation.viewmodel
 
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.amr.floosy.data.sms.SmsReader
+import com.amr.floosy.domain.engine.RequestEngine
 import com.amr.floosy.domain.model.RequestMin
 import com.amr.floosy.domain.model.RequestTemplate
+import com.amr.floosy.domain.model.SmsIgnore
 import com.amr.floosy.domain.repository.RequestMinRepository
 import com.amr.floosy.domain.repository.RequestTemplateRepository
+import com.amr.floosy.domain.repository.SmsIgnoreRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+
+/** رسالة ريكوست مطابقة: المفتاح + النص + التاريخ + الطابع. */
+data class RequestAlert(
+    val key: String,
+    val body: String,
+    val dateTime: String,
+    val stamp: Long
+)
 
 @HiltViewModel
 class RequestViewModel @Inject constructor(
     private val templateRepository: RequestTemplateRepository,
-    private val minRepository: RequestMinRepository
+    private val minRepository: RequestMinRepository,
+    private val smsIgnoreRepository: SmsIgnoreRepository,
+    @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
     val templates: StateFlow<List<RequestTemplate>> = templateRepository.getAll()
@@ -31,6 +55,65 @@ class RequestViewModel @Inject constructor(
 
     val min: StateFlow<RequestMin?> = minRepository.get()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _alerts = MutableStateFlow<List<RequestAlert>>(emptyList())
+    val alerts: StateFlow<List<RequestAlert>> = _alerts.asStateFlow()
+
+    private val _loading = MutableStateFlow(false)
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    /** إعادة تحميل الرسائل المطابقة للقوالب داخل نافذة 30 يومًا. */
+    fun refresh() {
+        if (_loading.value) return
+        viewModelScope.launch {
+            _loading.value = true
+            _error.value = null
+            runCatching {
+                val tpl = templateRepository.getAll().first().map { it.text }
+                val ignored = smsIgnoreRepository.getAll().first().map { it.key }.toSet()
+                val cutoff = System.currentTimeMillis() - RequestEngine.WINDOW_30
+                // مسح الكاش حتى نجيب أحدث الرسائل
+                SmsReader.invalidate()
+                val msgs = withContext(Dispatchers.IO) { SmsReader.read(appContext, cutoff) }
+                val fmt = SimpleDateFormat(RequestEngine.FMT, Locale.US)
+                val out = ArrayList<RequestAlert>()
+                if (tpl.isNotEmpty()) {
+                    for (m in msgs) {
+                        val body = m.body
+                        if (body.isBlank()) continue
+                        if (RequestEngine.firstMatch(tpl, body) == null) continue
+                        val key = m.dt.toString() + "_" + body.hashCode()
+                        if (key in ignored) continue
+                        out.add(
+                            RequestAlert(
+                                key = key,
+                                body = body,
+                                dateTime = fmt.format(Date(m.dt)),
+                                stamp = m.dt
+                            )
+                        )
+                    }
+                }
+                _alerts.value = out.sortedByDescending { it.stamp }
+            }.onFailure {
+                _error.value = it.message ?: "خطأ في تحميل الرسايل"
+            }
+            _loading.value = false
+        }
+    }
+
+    /** تجاهل رسالة: تُحفظ في sms_ignores وتختفي من القائمة. */
+    fun ignoreAlert(key: String) {
+        viewModelScope.launch {
+            runCatching {
+                smsIgnoreRepository.insert(SmsIgnore(key = key, stamp = System.currentTimeMillis()))
+                _alerts.value = _alerts.value.filter { it.key != key }
+            }
+        }
+    }
 
     fun addTemplate(template: RequestTemplate) {
         viewModelScope.launch { runCatching { templateRepository.insert(template) } }
@@ -58,6 +141,26 @@ class RequestViewModel @Inject constructor(
             runCatching {
                 val current = minRepository.getOnce() ?: RequestMin()
                 minRepository.upsert(current.copy(dismissed = dismissed, hasDismissed = hasDismissed))
+            }
+        }
+    }
+
+    /** تأجيل تنبيه الحد الأدنى لعدد ساعات من الآن. */
+    fun snooze(hours: Int = 24) {
+        viewModelScope.launch {
+            runCatching {
+                val current = minRepository.getOnce() ?: RequestMin()
+                val until = System.currentTimeMillis() + hours * 3600L * 1000L
+                minRepository.upsert(current.copy(snoozedUntil = until))
+            }
+        }
+    }
+
+    fun clearSnooze() {
+        viewModelScope.launch {
+            runCatching {
+                val current = minRepository.getOnce() ?: RequestMin()
+                minRepository.upsert(current.copy(snoozedUntil = 0L))
             }
         }
     }
