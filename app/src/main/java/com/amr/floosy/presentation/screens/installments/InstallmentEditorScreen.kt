@@ -119,6 +119,7 @@ fun InstallmentEditorScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KindDropdown(selected: String, onKindChange: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
@@ -140,6 +141,7 @@ private fun KindDropdown(selected: String, onKindChange: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DueModeDropdown(selected: String, onDueModeChange: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }

@@ -34,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.amr.floosy.domain.model.BankMovement
 import com.amr.floosy.presentation.viewmodel.BankCardViewModel
 
@@ -53,6 +55,7 @@ fun CardDetailScreen(
     onEdit: (String) -> Unit,
 ) {
     val vm: BankCardViewModel = hiltViewModel()
+    val scope = rememberCoroutineScope()
     val card by vm.selectedCard.collectAsStateWithLifecycle()
     val movements by vm.movementRepository.getByCard(cardId).collectAsStateWithLifecycle(initialValue = emptyList())
 
@@ -158,20 +161,22 @@ fun CardDetailScreen(
             confirmButton = {
                 Button(onClick = {
                     val amount = amountText.toDoubleOrNull() ?: 0.0
-                    vm.movementRepository.insert(
-                        BankMovement(
-                            cardId = cardId,
-                            amount = amount,
-                            account = card?.accountNo ?: "",
-                            type = "يدوي",
-                            dateTime = "",
-                            stamp = System.currentTimeMillis(),
-                            purpose = purposeText,
-                        ),
-                    )
-                    amountText = ""
-                    purposeText = ""
-                    showAdd = false
+                    scope.launch {
+                        vm.movementRepository.insert(
+                            BankMovement(
+                                cardId = cardId,
+                                amount = amount,
+                                account = card?.accountNo ?: "",
+                                type = "يدوي",
+                                dateTime = "",
+                                stamp = System.currentTimeMillis(),
+                                purpose = purposeText,
+                            ),
+                        )
+                        amountText = ""
+                        purposeText = ""
+                        showAdd = false
+                    }
                 }) { Text("حفظ") }
             },
             dismissButton = {
