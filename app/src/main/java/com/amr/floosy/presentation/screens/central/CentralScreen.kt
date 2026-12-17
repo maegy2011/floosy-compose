@@ -31,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +55,10 @@ import com.amr.floosy.presentation.components.OpTableRow
 import com.amr.floosy.presentation.components.OpsTableHead
 import com.amr.floosy.presentation.components.OpsTableRow
 import com.amr.floosy.presentation.components.RefreshRow
+import com.amr.floosy.presentation.components.pageOnColor
+import com.amr.floosy.presentation.components.rememberPageBackground
+import com.amr.floosy.presentation.components.rememberPageColor
+import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.CentralViewModel
 import java.util.Calendar
 import java.util.Locale
@@ -100,9 +105,19 @@ fun CentralScreen(
         ref.year < today.year || (ref.year == today.year && ref.month < today.month)
     }
 
+    val pageColor = rememberPageColor(PageColors.CENTRAL)
+    val pageBg = rememberPageBackground(PageColors.CENTRAL)
+
     Scaffold(
+        containerColor = pageBg,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageColor,
+                    titleContentColor = pageOnColor(pageColor),
+                    navigationIconContentColor = pageOnColor(pageColor),
+                    actionIconContentColor = pageOnColor(pageColor)
+                ),
                 title = { Text("المركزي", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

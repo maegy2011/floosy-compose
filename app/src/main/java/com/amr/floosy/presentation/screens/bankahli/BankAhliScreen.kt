@@ -27,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +50,10 @@ import com.amr.floosy.presentation.components.CardGalleryStrip
 import com.amr.floosy.presentation.components.CardImage
 import com.amr.floosy.presentation.components.RefreshRow
 import com.amr.floosy.presentation.components.TransferFeeSection
+import com.amr.floosy.presentation.components.pageOnColor
+import com.amr.floosy.presentation.components.rememberPageBackground
+import com.amr.floosy.presentation.components.rememberPageColor
+import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.BankAhliViewModel
 import com.amr.floosy.presentation.viewmodel.MovementSummary
 import com.amr.floosy.presentation.viewmodel.rememberFoldState
@@ -86,9 +91,19 @@ fun BankAhliScreen(
 
     LaunchedEffect(Unit) { vm.reloadNow() }
 
+    val pageColor = rememberPageColor(PageColors.AHLI)
+    val pageBg = rememberPageBackground(PageColors.AHLI)
+
     Scaffold(
+        containerColor = pageBg,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageColor,
+                    titleContentColor = pageOnColor(pageColor),
+                    navigationIconContentColor = pageOnColor(pageColor),
+                    actionIconContentColor = pageOnColor(pageColor)
+                ),
                 title = { Text("بنك الأهلي", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

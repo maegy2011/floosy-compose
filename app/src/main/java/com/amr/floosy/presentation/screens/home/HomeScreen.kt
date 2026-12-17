@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +72,10 @@ import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.HomeTile
 import com.amr.floosy.domain.model.VisaCard
 import com.amr.floosy.presentation.components.CardDeck
+import com.amr.floosy.presentation.components.pageOnColor
+import com.amr.floosy.presentation.components.rememberPageBackground
+import com.amr.floosy.presentation.components.rememberPageColor
+import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.BadgeViewModel
 import com.amr.floosy.presentation.viewmodel.HomeViewModel
 import kotlinx.coroutines.launch
@@ -88,6 +93,9 @@ fun HomeScreen(
     LaunchedEffect(Unit) { badgeViewModel.refresh() }
     val bankCards by viewModel.bankCards.collectAsStateWithLifecycle()
     val visaCards by viewModel.visaCards.collectAsStateWithLifecycle()
+
+    val pageColor = rememberPageColor(PageColors.HOME)
+    val pageBg = rememberPageBackground(PageColors.HOME)
 
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -110,8 +118,15 @@ fun HomeScreen(
     val safeIndex = if (heroCards.isEmpty()) 0 else heroIndex.coerceIn(0, heroCards.lastIndex)
 
     Scaffold(
+        containerColor = pageBg,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageColor,
+                    titleContentColor = pageOnColor(pageColor),
+                    navigationIconContentColor = pageOnColor(pageColor),
+                    actionIconContentColor = pageOnColor(pageColor)
+                ),
                 title = { Text("فلوسي فين", fontWeight = FontWeight.Bold) },
                 actions = {
                     TextButton(onClick = {
@@ -121,7 +136,7 @@ fun HomeScreen(
                     }) {
                         Text(
                             text = if (editMode) "تم" else "تعديل",
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = pageOnColor(pageColor),
                             fontWeight = FontWeight.Bold
                         )
                     }

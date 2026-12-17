@@ -34,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +51,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.amr.floosy.presentation.components.pageOnColor
+import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.data.settings.AppPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -84,6 +87,7 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val darkTheme by viewModel.darkTheme.collectAsStateWithLifecycle()
     val pageColors by viewModel.pageColors.collectAsStateWithLifecycle()
+    val pageColor = rememberPageColor("settings")
 
     val context = LocalContext.current
     var smsGranted by remember { mutableStateOf(hasSmsPermission(context)) }
@@ -101,6 +105,12 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
         topBar = {
             TopAppBar(
                 title = { Text("الإعدادات", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageColor,
+                    titleContentColor = pageOnColor(pageColor),
+                    navigationIconContentColor = pageOnColor(pageColor),
+                    actionIconContentColor = pageOnColor(pageColor),
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "رجوع")

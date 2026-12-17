@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.presentation.components.pageOnColor
+import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.data.notification.FloosyNotifications
 import com.amr.floosy.domain.model.SchedItem
 import com.amr.floosy.presentation.viewmodel.RequestViewModel
@@ -65,6 +68,7 @@ fun RequestSettingsScreen(
     val min by viewModel.min.collectAsStateWithLifecycle()
     val schedItems by schedViewModel.items.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val pageColor = rememberPageColor("request")
 
     LaunchedEffect(Unit) {
         runCatching { FloosyNotifications.ensureChannels(context) }
@@ -97,6 +101,12 @@ fun RequestSettingsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("إعدادات الريكوست", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageColor,
+                    titleContentColor = pageOnColor(pageColor),
+                    navigationIconContentColor = pageOnColor(pageColor),
+                    actionIconContentColor = pageOnColor(pageColor),
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
