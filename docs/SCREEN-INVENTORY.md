@@ -240,3 +240,21 @@
 | منتقي الوقت | `TimePickerDialog` (24h) بعد منتقي اليوم في الحركة اليدوية وتاريخ بدء الاحتساب |
 | Helper classes | تدقيق 23 كلاس: Symbols/SmartBack/RequestMatch/CentralMatch/BalanceFields/BalanceAmountRow/CardDeckMotion/GalleryDots/DataVersion/CardTextStore/InstallmentFormKit/UiPager/UiKit/UiToast/UiRipple/UiTouch — مغطّاة · ColorWheel أُضيف كـ`components/ColorWheel.kt` (غير موصول) |
 | غير منفذ | انتقالات `UiAnim` (navigation-compose 2.5.1) · `BackupScopeFiles/Remap/Rescue/Prefs` · `OpeningStore.savedAt` |
+
+
+### 7) إغلاق فجوات التدقيق — جولة 19
+
+| المحور | ما تم |
+|---|---|
+| الترحيل المفهرس (حرج) | `LegacyIndexedParsers.kt` — قراءة الصيغة المفهرسة لكل المخازن القديمة (`bank_cards`, `mov_*`, `ins_*`/`ins_A_*`/`insp_*`, `cnsal_main`, `cnmn_*`, `trf_*`, `adm_*`, `op_*`/`central_range`/`po_*`, `opmode_*`, `opmonth_*`, `home_grid`, `bank_tiles`, `page_colors_v1`, `card_texts`, `central_one`, `req_min`, `cncy_*`) + 16 اختبار JVM |
+| مرحلة الترحيل | `migrated_v3` في `MigrationManager` — تشغيل شامل idempotent للمخازن (قبل `LegacyCleanup`) + ضمان كارت `C_main` |
+| حذف الكارت cascade | `BankCardViewModel`/`VisaCardViewModel`: حركات + قواعد + مصاريف إدارية/تحويل + افتتاحي + خطط الأقساط `A_<id>`/`<id>` + المنزّل + `visa_month_ops` + قالب مديونية + الصورة |
+| الحد الأدنى للرصيد | `CentralEngine.currentBalance` + `RequestEngine.shouldShow` بالرصيد الحقيقي + كارت الريكوست يعرض الرصيد وتنبيه «تحت الحد الأدنى» |
+| الشارة الموحدة | `BadgeViewModel.badge` = جديد الريكوست (30 يوم + seen) + المجدول + الحد الأدنى بالرصيد الحقيقي · `RequestViewModel.refreshBadge` بنفس الحساب |
+| تنبيهات الأرصدة | `BankAhliEngine.scopedAlerts` + `ScopedBalanceAlertsCard` في الأهلي وقالب البنك |
+| رصيد الديبت | شروط `isPrepaid || isDebit` للرصيد الشهري والسابق |
+| الرئيسية | تبديل قائمة/شبكة (`cards_list` في `floosy_ui`) + صف قائمة كامل |
+| ريكوست | `purgeOlderThan` (30 يوم) للتثبيت/التجاهل + إعادة قراءة pins |
+| الأهلي | شارة رسائل جديدة بجوار العنوان قبل `markBankSeen` |
+| بيانات البنك | كارت كامل: اسم/أيقونة (قص دائري)/صور حسابات/أرقام حسابات (بتأكيد المسح)/مسح بيانات/حذف بنك/إرجاع الافتراضي |
+| إعدادات الريكوست | كارت «تنبيه الأرصدة» (قائمة + إضافة بنك/حساب/حد بإشارة) |
