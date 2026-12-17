@@ -14,8 +14,8 @@ android {
         applicationId = "com.amr.floosy"
         minSdk = 28
         targetSdk = 35
-        versionCode = 123
-        versionName = "2.0.0"
+        versionCode = 124
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
