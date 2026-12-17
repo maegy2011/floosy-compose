@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,6 +61,7 @@ fun CentralCardEditorScreen(
     var newRuleText by remember { mutableStateOf("") }
     var newRuleKind by remember { mutableStateOf(CentralEngine.KIND_DEDUCT) }
     var pendingRuleDelete by remember { mutableStateOf<CentralRule?>(null) }
+    var editingRule by remember { mutableStateOf<CentralRule?>(null) }
 
     Scaffold(topBar = { TopAppBar(title = { Text(if (cardId == null) "إضافة كارت مركزي" else "تعديل كارت مركزي") }) }) { padding ->
         Column(
@@ -104,6 +106,9 @@ fun CentralCardEditorScreen(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${rule.text} (${rule.kind})", modifier = Modifier.weight(1f))
+                            IconButton(onClick = { editingRule = rule }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+                            }
                             IconButton(onClick = { pendingRuleDelete = rule }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "حذف")
                             }
@@ -131,6 +136,58 @@ fun CentralCardEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingRuleDelete = null }) { Text("لأ") }
+            },
+        )
+    }
+
+    // تعديل نص/نوع قاعدة (نظير RulesCardEdit.pop)
+    editingRule?.let { rule ->
+        var text by remember(rule.id) { mutableStateOf(rule.text) }
+        var kind by remember(rule.id) {
+            mutableStateOf(
+                if (rule.kind.trim() == "إضافة" || rule.kind.trim() == CentralEngine.KIND_ADD) {
+                    CentralEngine.KIND_ADD
+                } else {
+                    CentralEngine.KIND_DEDUCT
+                }
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { editingRule = null },
+            title = { Text("تعديل القاعدة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        label = { Text("نص القاعدة") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(
+                            selected = kind == CentralEngine.KIND_DEDUCT,
+                            onClick = { kind = CentralEngine.KIND_DEDUCT },
+                            label = { Text("خصم") }
+                        )
+                        FilterChip(
+                            selected = kind == CentralEngine.KIND_ADD,
+                            onClick = { kind = CentralEngine.KIND_ADD },
+                            label = { Text("اضافة") },
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (text.isNotBlank()) {
+                        viewModel.updateRule(rule.id, text, kind)
+                    }
+                    editingRule = null
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingRule = null }) { Text("إلغاء") }
             },
         )
     }

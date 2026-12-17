@@ -1,16 +1,26 @@
 package com.amr.floosy.presentation.viewmodel
 
+import android.content.Context
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.HomeTile
 import com.amr.floosy.domain.model.VisaCard
+import com.amr.floosy.domain.repository.AdminFeeRepository
+import com.amr.floosy.domain.repository.BalanceAlertRepository
 import com.amr.floosy.domain.repository.BankCardRepository
+import com.amr.floosy.domain.repository.BankMovementRepository
 import com.amr.floosy.domain.repository.HomeTileRepository
+import com.amr.floosy.domain.repository.OpeningRepository
+import com.amr.floosy.domain.repository.SmsRuleRepository
+import com.amr.floosy.domain.repository.TransferFeeRepository
 import com.amr.floosy.domain.repository.VisaCardRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,7 +29,14 @@ import androidx.lifecycle.viewModelScope
 class HomeViewModel @Inject constructor(
     private val tileRepository: HomeTileRepository,
     private val bankCardRepository: BankCardRepository,
-    private val visaCardRepository: VisaCardRepository
+    private val visaCardRepository: VisaCardRepository,
+    private val bankMovementRepository: BankMovementRepository,
+    private val smsRuleRepository: SmsRuleRepository,
+    private val balanceAlertRepository: BalanceAlertRepository,
+    private val openingRepository: OpeningRepository,
+    private val adminFeeRepository: AdminFeeRepository,
+    private val transferFeeRepository: TransferFeeRepository,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     val tiles: StateFlow<List<HomeTile>> = tileRepository.getAll()
@@ -48,10 +65,12 @@ class HomeViewModel @Inject constructor(
     /**
      * إضافة بلاطة مخصّصة. iconPath هو اسم أيقونة مدمجة (زي "ic_new_card")
      * أو فاضي للاعتماد على أيقونة النوع الافتراضية.
+     * ترجع refId النهائي للبلاطة (بنك جديد = معرّف clone فريد) عشان الواجهة
+     * تفتح bank_template/{refId} فورًا؛ فاضي لو العنوان فارغ.
      */
-    fun addTile(title: String, type: Int, refId: String = "", iconPath: String = "") {
+    fun addTile(title: String, type: Int, refId: String = "", iconPath: String = ""): String {
         val clean = title.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return ""
         // بنك مخصص جديد = استنساخ محرك الأهلي: معرّف فريد + حساب Debit واحد (نظير BankCloneStore.addClone).
         val resolvedRef = if (type == TYPE_BANK && refId.isBlank()) {
             "bank_" + java.util.UUID.randomUUID().toString().take(8)
@@ -85,16 +104,90 @@ class HomeViewModel @Inject constructor(
                 )
             }
         }
+        return resolvedRef
     }
 
-    /** حذف بلاطة غير مقفولة ثم إعادة ترقيم المواضع عشان تفضل متسلسلة. */
+    /**
+     * حذف بلاطة غير مقفولة ثم إعادة ترقيم المواضع عشان تفضل متسلسلة.
+     * لبلاطات البنوك: ينظّف كل ما يتبع البنك أولًا (نظير TilePurge):
+     * الكروت وصورها وحركاتها وقواعد رسايلها وتنبيهات أرصدتها والافتتاحي
+     * ومصاريفها الإدارية والتحويل.
+     */
     fun delete(tile: HomeTile) {
         if (tile.locked) return
         viewModelScope.launch {
             runCatching {
+                if (tile.type == TYPE_BANK) purgeBank(tile)
                 tileRepository.deleteById(tile.id)
                 renumber(tileRepository.getAllOnce())
             }
+        }
+    }
+
+    /** حذف بيانات بنك كاملة قبل حذف بلاطته (نظير TilePurge.run). */
+    private suspend fun purgeBank(tile: HomeTile) {
+        val bankKey = tile.refId.trim()
+        val cards = runCatching {
+            if (bankKey.isBlank()) emptyList() else bankCardRepository.getByBank(bankKey).first()
+        }.getOrDefault(emptyList())
+        val accounts = cards.mapNotNull { c ->
+            val t = c.accountNo.trim()
+            if (t.isEmpty()) null else if (t.length <= 4) t else t.takeLast(4)
+        }.toSet()
+        for (card in cards) {
+            // الحركات
+            runCatching { bankMovementRepository.deleteByCard(card.id) }
+            // قواعد الرسايل
+            runCatching {
+                smsRuleRepository.getByCardOnce(card.id).forEach { rule ->
+                    smsRuleRepository.deleteById(rule.id)
+                }
+            }
+            // الرصيد الافتتاحي
+            runCatching { openingRepository.delete(card.id) }
+            // المصاريف الإدارية: لا توجد دالة حذف في المستودع — نصفّرها
+            runCatching {
+                adminFeeRepository.get(card.id)?.let { fee ->
+                    adminFeeRepository.upsert(fee.copy(amount = 0.0, mode = 0, history = ""))
+                }
+            }
+            // صورة الكارت
+            runCatching { deleteImageFile(card.image) }
+        }
+        // مصاريف التحويل للبنك: لا توجد دالة حذف — نصفّرها
+        runCatching {
+            if (bankKey.isNotBlank()) {
+                transferFeeRepository.getByBank(bankKey).first().forEach { fee ->
+                    transferFeeRepository.upsert(fee.copy(mode = 0, value = 0.0))
+                }
+            }
+        }
+        // تنبيهات الأرصدة المرتبطة بالبنك (بالاسم أو الحساب)
+        runCatching {
+            val name = tile.title.trim()
+            balanceAlertRepository.getAll().first().forEach { alert ->
+                val byName = (name.isNotEmpty() && alert.bank == name) || alert.bank == bankKey
+                val byAccount = alert.account.isNotBlank() && accounts.contains(alert.account.trim())
+                if (byName || byAccount) balanceAlertRepository.deleteById(alert.id)
+            }
+        }
+        // الكروت نفسها
+        for (card in cards) {
+            runCatching { bankCardRepository.delete(card) }
+        }
+        // صورة أيقونة البلاطة (لو مسار ملف مطلق)
+        runCatching { deleteImageFile(tile.iconPath) }
+    }
+
+    /** حذف ملف صورة من filesDir أو مسار مطلق (نظير TilePurge.rm). */
+    private fun deleteImageFile(path: String) {
+        val raw = path.trim()
+        if (raw.isEmpty() || !raw.contains('.')) return
+        try {
+            val f = if (raw.startsWith("/")) File(raw) else File(appContext.filesDir, raw)
+            if (f.exists() && f.isFile) f.delete()
+        } catch (_: Exception) {
+            // مسار غير قابل للقراءة؛ تجاهله آمن لأن حذف البنك لا يتوقف عليه
         }
     }
 

@@ -13,26 +13,56 @@ data class SmsTransaction(
 object SmsParser {
 
     private val amountRegex = Regex(
-        """(?:amount|mبلغ|مبلغ|المبلغ|ريال|SAR|SR|ريال\s*سعودي)\s*[:=]?\s*([\d][\d,\.]*)""",
+        """(?:amount|mبلغ|مبلغ|المبلغ|ريال|SAR|SR|ريال\s*سعودي|EGP|LE|جنيه)\s*[:=]?\s*([\d][\d,\.]*)""",
         RegexOption.IGNORE_CASE
     )
     private val fallbackAmountRegex = Regex("""([\d][\d,\.]*)""")
     private val accountRegex = Regex("""(?:account|حساب|acct|card|بطاقة)\s*[:#-]?\s*([A-Za-z0-9*]{4,})""", RegexOption.IGNORE_CASE)
     private val merchantRegex = Regex("""(?:at|@|merchant|تاجر|من)\s+([A-Za-z0-9\u0600-\u06FF &'-]{2,})""", RegexOption.IGNORE_CASE)
 
+    /** تحويل الأرقام العربية/الفارسية إلى لاتينية قبل تحليل المبالغ. */
+    fun normalizeDigits(text: String): String {
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            val mapped = when (ch) {
+                in '\u0660'..'\u0669' -> '0' + (ch - '\u0660')
+                in '\u06F0'..'\u06F9' -> '0' + (ch - '\u06F0')
+                '\u066B' -> '.'
+                '\u066C' -> ','
+                else -> ch
+            }
+            sb.append(mapped)
+        }
+        return sb.toString()
+    }
+
+    private fun hasAny(text: String, vararg words: String): Boolean {
+        for (w in words) if (text.contains(w)) return true
+        return false
+    }
+
     fun parse(text: String): SmsTransaction {
-        val amountMatch = amountRegex.find(text) ?: fallbackAmountRegex.find(text)
+        val t = normalizeDigits(text)
+        val amountMatch = amountRegex.find(t) ?: fallbackAmountRegex.find(t)
         val amount = amountMatch?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+        val lower = t.lowercase(Locale.US)
         val currency = when {
-            text.contains("SAR", ignoreCase = true) || text.contains("ريال") -> "SAR"
-            text.contains("USD", ignoreCase = true) || text.contains("$") -> "USD"
+            lower.contains("sar") || t.contains("ريال") -> "SAR"
+            lower.contains("egp") || t.contains("جنيه") || t.contains("ج.م") -> "EGP"
+            lower.contains("usd") || t.contains("$") -> "USD"
             else -> null
         }
-        val account = accountRegex.find(text)?.groupValues?.get(1)
-        val merchant = merchantRegex.find(text)?.groupValues?.get(1)?.trim()
+        val account = accountRegex.find(t)?.groupValues?.get(1)
+        val merchant = merchantRegex.find(t)?.groupValues?.get(1)?.trim()
         val type = when {
-            text.contains("debit", ignoreCase = true) || text.contains("سحب") || text.contains("purchase", ignoreCase = true) || text.contains("شراء") -> "debit"
-            text.contains("credit", ignoreCase = true) || text.contains("إيداع") || text.contains("deposit", ignoreCase = true) -> "credit"
+            hasAny(
+                lower, "debit", "purchase", "withdraw",
+                "خصم", "سحب", "شراء", "مدين"
+            ) -> "debit"
+            hasAny(
+                lower, "credit", "deposit",
+                "إيداع", "ايداع", "إضافة", "اضافة", "دائن", "استلام"
+            ) -> "credit"
             else -> null
         }
         return SmsTransaction(amount = amount, currency = currency, account = account, merchant = merchant, type = type)

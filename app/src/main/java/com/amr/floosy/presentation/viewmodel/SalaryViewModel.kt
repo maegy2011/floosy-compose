@@ -62,7 +62,18 @@ class SalaryViewModel @Inject constructor(
     fun addOrUpdate(post: SalaryPost) {
         viewModelScope.launch {
             runCatching {
-                if (post.id == 0L) repository.insert(post) else repository.update(post)
+                if (post.id != 0L) {
+                    repository.update(post)
+                    return@runCatching
+                }
+                // نفس SalaryStore.addOrUpdate القديمة: السنة والشهر يحددان السجل،
+                // فتحديثه بدلاً من إضافة جديد يمنع تكرار نفس الشهر.
+                val existing = repository.getAll().first().firstOrNull { sameMonth(it, post) }
+                if (existing != null) {
+                    repository.update(existing.copy(amount = post.amount, dateTime = post.dateTime))
+                } else {
+                    repository.insert(post)
+                }
             }
         }
     }
@@ -119,6 +130,17 @@ class SalaryViewModel @Inject constructor(
         val cal = Calendar.getInstance()
         cal.timeInMillis = t
         return cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == month
+    }
+
+    /** هل السجلان في نفس السنة والشهر؟ (مقارنة التاريخ بعد تحويله لطابع مثل SalaryStore). */
+    private fun sameMonth(a: SalaryPost, b: SalaryPost): Boolean {
+        val ta = InstallmentEngine.parseDate(a.dateTime)
+        val tb = InstallmentEngine.parseDate(b.dateTime)
+        if (ta <= 0L || tb <= 0L) return false
+        val ca = Calendar.getInstance().apply { timeInMillis = ta }
+        val cb = Calendar.getInstance().apply { timeInMillis = tb }
+        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
+            ca.get(Calendar.MONTH) == cb.get(Calendar.MONTH)
     }
 
     private fun groupByMonth(all: List<SalaryPost>): List<SalaryMonth> {

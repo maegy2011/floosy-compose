@@ -1,6 +1,11 @@
 package com.amr.floosy.domain.engine
 
+import com.amr.floosy.data.sms.SmsRuleMatcher
+import com.amr.floosy.domain.model.BalanceAlert
 import com.amr.floosy.domain.model.CentralManual
+import com.amr.floosy.domain.model.CentralRule
+import com.amr.floosy.domain.model.InstallmentPlan
+import com.amr.floosy.domain.model.InstallmentPosted
 import com.amr.floosy.domain.model.SalaryPost
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
@@ -20,6 +25,8 @@ object CentralEngine {
     const val KIND_DEDUCT = "خصم"
     const val KIND_ADD = "اضافة"
     const val SALARY_TYPE = "المرتب"
+    /** مالك خطط الأقساط الخاصة بالمركزي — نفس مفتاح InstallmentStore القديم. */
+    const val CENTRAL_OWNER = "C_main"
 
     val MONTHS = arrayOf(
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
@@ -33,6 +40,13 @@ object CentralEngine {
     /** شهر مرجعي: السنة + الشهر بصفر-الأساس (0 = يناير). */
     data class MonthRef(val year: Int, val month: Int)
 
+    /** رسالة خام كما يقرأها SmsReader — نوع مستقل حتى يظل المحرك بلا اعتماديات أندرويد. */
+    data class SmsMsg(
+        val addr: String,
+        val body: String,
+        val stamp: Long
+    )
+
     /** صف في جدول عمليات الشهر. */
     data class CentralOpRow(
         val amount: Double,
@@ -40,7 +54,12 @@ object CentralEngine {
         val dateTime: String,
         val stamp: Long,
         val purpose: String = "",
-        val isSalary: Boolean = false
+        val isSalary: Boolean = false,
+        val sender: String = "",
+        val account: String = "",
+        val body: String = "",
+        val error: Boolean = false,
+        val isInstallment: Boolean = false
     )
 
     /** ملخص الشهر: الصفوف + الرصيد السابق + الإجمالي + حالة المرتب. */
@@ -51,9 +70,13 @@ object CentralEngine {
         val salarySum: Double,
         val previous: Double,
         val total: Double,
-        val hasSalary: Boolean
+        val hasSalary: Boolean,
+        val firstMonth: Boolean = false,
+        val currentMonth: Boolean = false
     ) {
         val salaryMissing: Boolean get() = !hasSalary
+        /** تسمية خانة الرصيد السابق: افتتاحي في أول شهر، وسابق بعده. */
+        val previousLabel: String get() = if (firstMonth) "الرصيد الافتتاحي" else "الرصيد السابق"
     }
 
     // ─── أدوات التاريخ ───
@@ -231,6 +254,152 @@ object CentralEngine {
     fun hasSalary(posts: List<SalaryPost>, ref: MonthRef): Boolean =
         salaryStamp(posts, ref) > 0L
 
+    // ─── الرسايل والقواعد ───
+
+    private val P_AMOUNT = Regex("(?:بمبلغ|مبلغ|بقيمة|بمقدار)\\s*([\\d,]+(?:\\.\\d+)?)")
+    private val P_CURRENCY = Regex("([\\d,]+(?:\\.\\d+)?)\\s*(?:EGP|جم|جنيه|ج\\.م)")
+    private val P_ANY = Regex("[\\d,]+(?:\\.\\d+)?")
+
+    /** تحويل الأرقام العربية والفارسية والفواصل إلى الغربية قبل استخراج المبلغ. */
+    fun toWestern(s: String?): String {
+        if (s == null) return ""
+        val b = StringBuilder(s.length)
+        for (ch in s) {
+            when {
+                ch in '٠'..'٩' -> b.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                ch in '۰'..'۹' -> b.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                ch == '٫' -> b.append('.')
+                ch == '٬' -> Unit
+                else -> b.append(ch)
+            }
+        }
+        return b.toString()
+    }
+
+    /** استخراج المبلغ: أول رقم يلي كلمة مبلغ أو يسبق جنيه/EGP وإلا أول رقم. */
+    fun amountOf(body: String?): Double {
+        if (body == null) return 0.0
+        val b = toWestern(body)
+        fun parse(g: String): Double? = g.replace(",", "").toDoubleOrNull()
+        P_AMOUNT.find(b)?.groupValues?.getOrNull(1)?.let { g ->
+            parse(g)?.let { return it }
+        }
+        P_CURRENCY.find(b)?.groupValues?.getOrNull(1)?.let { g ->
+            parse(g)?.let { return it }
+        }
+        P_ANY.find(b)?.value?.let { g ->
+            parse(g)?.let { return it }
+        }
+        return 0.0
+    }
+
+    /** استخراج رقم الحساب من صيغتي ****1234 و«حساب ... 1234». */
+    fun accountOf(body: String?): String {
+        if (body == null) return ""
+        Regex("\\*{2,}\\s*(\\d{3,4})").find(body)?.let { return it.groupValues[1] }
+        Regex("حساب[^\\d]{0,12}(\\d{3,4})").find(body)?.let { return it.groupValues[1] }
+        return ""
+    }
+
+    /** مطابقة نص قاعدة رسالة بنفس منطق SmsRuleMatcher/CentralMatch. */
+    fun matchesRule(ruleText: String?, body: String?): Boolean =
+        SmsRuleMatcher.matches(ruleText, body)
+
+    /**
+     * مطابقة رسائل النطاق على قواعد المركزي: رسالة بلا مطابقة تُهمل،
+     * وبأكثر من قاعدة مطابقة تظهر صف خطأ أحمر بنص الرسالة، وبقاعدة واحدة
+     * صف عملية بإشارة «خصم» سالبة و«إضافة» موجبة.
+     */
+    fun smsOps(rules: List<CentralRule>, messages: List<SmsMsg>): List<CentralOpRow> {
+        if (rules.isEmpty()) return emptyList()
+        val fmt = java.text.SimpleDateFormat(FMT, Locale.US)
+        val out = ArrayList<CentralOpRow>()
+        for (m in messages) {
+            val hits = rules.filter { matchesRule(it.text, m.body) }
+            if (hits.isEmpty()) continue
+            val sender = m.addr.ifBlank { "—" }
+            val dt = fmt.format(Date(m.stamp))
+            if (hits.size > 1) {
+                out.add(
+                    CentralOpRow(
+                        amount = 0.0,
+                        type = "—",
+                        dateTime = dt,
+                        stamp = m.stamp,
+                        purpose = "—",
+                        sender = sender,
+                        account = accountOf(m.body),
+                        body = m.body,
+                        error = true
+                    )
+                )
+            } else {
+                val rule = hits[0]
+                var am = amountOf(m.body)
+                if (rule.kind.contains("خصم")) am = -am
+                out.add(
+                    CentralOpRow(
+                        amount = am,
+                        type = rule.kind,
+                        dateTime = dt,
+                        stamp = m.stamp,
+                        purpose = rule.kind,
+                        sender = sender,
+                        account = accountOf(m.body),
+                        body = m.body
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    /** صفوف الأقساط المنزلة في نطاق المركزي (InstallmentPosted). */
+    fun postedRows(
+        posted: List<InstallmentPosted>,
+        plans: List<InstallmentPlan> = emptyList()
+    ): List<CentralOpRow> {
+        val byId = plans.associateBy { it.id }
+        val out = ArrayList<CentralOpRow>()
+        for (p in posted) {
+            val t = if (p.stamp > 0L) p.stamp else parseDate(p.dateTime)
+            if (t <= 0L) continue
+            val plan = byId[p.planId]
+            val label = "قسط ${p.seq}"
+            val nm = plan?.name?.trim().orEmpty()
+            val type = if (nm.isEmpty()) label else "$nm — $label"
+            out.add(
+                CentralOpRow(
+                    amount = p.amount,
+                    type = type,
+                    dateTime = p.dateTime.ifBlank { fmt(t, FMT) },
+                    stamp = t,
+                    purpose = type,
+                    sender = "قسط",
+                    isInstallment = true
+                )
+            )
+        }
+        return out
+    }
+
+    /** عدّاد معاينة القاعدة: (المطابق، القريب غير المطابق) من نصوص الرسايل. */
+    fun rulePreview(ruleText: String?, bodies: List<String>): Pair<Int, Int> =
+        SmsRuleMatcher.previewCount(ruleText, bodies) to
+            SmsRuleMatcher.previewNearCount(ruleText, bodies)
+
+    /** هل تنبيه الرصيد يخص نطاق المركزي؟ (مطابقة الاسم أو المعرّف القديم). */
+    fun isCentralAlertBank(bank: String?): Boolean {
+        val b = bank?.trim().orEmpty()
+        if (b.isEmpty()) return false
+        return b == "central" || b == "المركزي" || b == "المركزى" ||
+            b == "البنك المركزي المصري" || b.contains("مركزي")
+    }
+
+    /** هل تحقق شرط التنبيه عند الرصيد الحالي؟ (موجب = تحت الحد، سالب = فوقه). */
+    fun alertHit(alert: BalanceAlert, balance: Double): Boolean =
+        if (alert.amount >= 0) balance < alert.amount else balance > -alert.amount
+
     // ─── صفوف الشهر ───
 
     /**
@@ -241,7 +410,8 @@ object CentralEngine {
         manuals: List<CentralManual>,
         posts: List<SalaryPost>,
         ref: MonthRef,
-        start: Long = 0L
+        start: Long = 0L,
+        extras: List<CentralOpRow> = emptyList()
     ): List<CentralOpRow> {
         val out = ArrayList<CentralOpRow>()
         for (m in manuals) {
@@ -275,6 +445,11 @@ object CentralEngine {
                 )
             )
         }
+        for (e in extras) {
+            if (e.stamp <= 0L || !inMonth(e.stamp, ref)) continue
+            if (start > 0L && e.stamp < start) continue
+            out.add(e)
+        }
         return out.sortedWith(
             compareBy<CentralOpRow> { it.isSalary }.thenByDescending { it.stamp }
         )
@@ -289,7 +464,8 @@ object CentralEngine {
         ref: MonthRef,
         opening: Double = 0.0,
         start: Long = 0L,
-        posts: List<SalaryPost> = emptyList()
+        posts: List<SalaryPost> = emptyList(),
+        extras: List<CentralOpRow> = emptyList()
     ): Double {
         val ms = monthStart(ref)
         var sum = opening
@@ -306,6 +482,12 @@ object CentralEngine {
             if (start > 0L && t < start) continue
             sum += p.amount
         }
+        for (e in extras) {
+            val t = e.stamp
+            if (t <= 0L || t >= ms) continue
+            if (start > 0L && t < start) continue
+            sum += e.amount
+        }
         return sum
     }
 
@@ -315,15 +497,21 @@ object CentralEngine {
         posts: List<SalaryPost>,
         ref: MonthRef,
         opening: Double = 0.0,
-        start: Long = 0L
+        start: Long = 0L,
+        extras: List<CentralOpRow> = emptyList(),
+        now: Long = System.currentTimeMillis()
     ): CentralMonthSummary {
-        val rows = monthRows(manuals, posts, ref, start)
+        val rows = monthRows(manuals, posts, ref, start, extras)
         var manualSum = 0.0
         var salarySum = 0.0
         for (r in rows) {
             if (r.isSalary) salarySum += r.amount else manualSum += r.amount
         }
-        val prev = previousBalance(manuals, ref, opening, start, posts)
+        val prev = previousBalance(manuals, ref, opening, start, posts, extras)
+        val refIdx = ref.year * 12 + ref.month
+        val firstIdx = firstDataMonthIndex(manuals, posts, extras, start)
+        val firstMonth = firstIdx == null || refIdx <= firstIdx
+        val cur = currentMonth(now)
         return CentralMonthSummary(
             ref = ref,
             rows = rows,
@@ -331,7 +519,39 @@ object CentralEngine {
             salarySum = salarySum,
             previous = prev,
             total = prev + manualSum + salarySum,
-            hasSalary = hasSalary(posts, ref)
+            hasSalary = hasSalary(posts, ref),
+            firstMonth = firstMonth,
+            currentMonth = ref.year == cur.year && ref.month == cur.month
         )
+    }
+
+    /** أول شهر في نطاق الاحتساب: تاريخ البدء إن وُجد، وإلا أقدم حركة/مرتب/صف إضافي. */
+    private fun firstDataMonthIndex(
+        manuals: List<CentralManual>,
+        posts: List<SalaryPost>,
+        extras: List<CentralOpRow>,
+        start: Long
+    ): Int? {
+        if (start > 0L) {
+            val r = monthOf(start)
+            return r.year * 12 + r.month
+        }
+        var best: Long = 0L
+        for (m in manuals) {
+            if (isSalaryType(m.purpose)) continue
+            val t = manualStamp(m)
+            if (t > 0L && (best == 0L || t < best)) best = t
+        }
+        for (p in posts) {
+            val t = parseDate(p.dateTime)
+            if (t > 0L && (best == 0L || t < best)) best = t
+        }
+        for (e in extras) {
+            val t = e.stamp
+            if (t > 0L && (best == 0L || t < best)) best = t
+        }
+        if (best <= 0L) return null
+        val r = monthOf(best)
+        return r.year * 12 + r.month
     }
 }

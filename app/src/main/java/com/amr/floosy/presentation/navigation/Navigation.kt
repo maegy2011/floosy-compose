@@ -42,7 +42,7 @@ object Routes {
     const val BANK_CARDS = "bank_cards"
     const val BANK_AHLI = "bank_ahli"
     const val VISA_CARDS = "visa_cards"
-    const val INSTALLMENTS = "installments"
+    const val INSTALLMENTS = "installments?cardId={cardId}"
     const val SALARY = "salary"
     const val CENTRAL = "central"
     const val CENTRAL_EDITOR = "central_editor/{cardId}"
@@ -100,8 +100,21 @@ fun FloosyNavHost(navController: NavHostController = rememberNavController()) {
                 onMonths = { id -> navController.navigate("visa_months/$id") },
             )
         }
-        composable(Routes.INSTALLMENTS) {
-            InstallmentsScreen(onBack = { navController.popBackStack() })
+        composable(
+            route = Routes.INSTALLMENTS,
+            arguments = listOf(
+                navArgument("cardId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) { backStack ->
+            val cardId = backStack.arguments?.getString("cardId")?.takeIf { it.isNotBlank() }
+            InstallmentsScreen(
+                onBack = { navController.popBackStack() },
+                cardId = cardId,
+            )
         }
         composable(Routes.SALARY) {
             SalaryScreen(onBack = { navController.popBackStack() })
@@ -202,6 +215,9 @@ fun FloosyNavHost(navController: NavHostController = rememberNavController()) {
                 title = TileIcons.labelFor(iconKey),
                 iconRes = TileIcons.resFor(iconKey),
                 onBack = { navController.popBackStack() },
+                onSettings = {
+                    navController.navigate("page_settings/${iconPageKey(iconKey)}")
+                },
             )
         }
 
@@ -229,4 +245,18 @@ fun FloosyNavHost(navController: NavHostController = rememberNavController()) {
             )
         }
     }
+}
+
+/**
+ * مفتاح صفحة الأيقونة لإعدادات الصفحة (نظير PageSettingsActivity.open(a, setName, ...)):
+ * القديم كان يفتح الإعدادات باسم الصفحة؛ وPageSettingsScreen تتوقع مفتاح الصفحة (we/etisalat/vodafone/ahli).
+ * أي أيقونة تانية ترجع بمفتاحها كما هي.
+ */
+private fun iconPageKey(iconKey: String): String = when (iconKey.trim()) {
+    "ic_new_we" -> com.amr.floosy.presentation.theme.PageColors.WE
+    "ic_new_etisalat" -> com.amr.floosy.presentation.theme.PageColors.ETISALAT
+    "ic_new_vodafone" -> com.amr.floosy.presentation.theme.PageColors.VODAFONE
+    "ic_new_alahli" -> com.amr.floosy.presentation.theme.PageColors.AHLI
+    "ic_new_central" -> com.amr.floosy.presentation.theme.PageColors.CENTRAL
+    else -> iconKey
 }

@@ -108,6 +108,7 @@ fun HomeScreen(
 ) {
     val tiles by viewModel.tiles.collectAsStateWithLifecycle()
     val badge by badgeViewModel.badge.collectAsStateWithLifecycle()
+    val bankBadges by badgeViewModel.bankBadges.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { badgeViewModel.refresh() }
     val bankCards by viewModel.bankCards.collectAsStateWithLifecycle()
     val visaCards by viewModel.visaCards.collectAsStateWithLifecycle()
@@ -418,7 +419,15 @@ fun HomeScreen(
                                                     }
                                                 }
                                             )
-                                            if (!editMode && badge > 0 && tile.type == HomeViewModel.TYPE_REQUEST) {
+                                            val tileBadge = when (tile.type) {
+                                                HomeViewModel.TYPE_REQUEST -> badge
+                                                HomeViewModel.TYPE_BANK ->
+                                                    if (tile.refId.isNotBlank())
+                                                        bankBadges[tile.refId] ?: 0
+                                                    else 0
+                                                else -> 0
+                                            }
+                                            if (!editMode && tileBadge > 0) {
                                                 Box(
                                                     modifier = Modifier
                                                         .align(Alignment.TopEnd)
@@ -431,14 +440,14 @@ fun HomeScreen(
                                                         .semantics {
                                                             contentDescription =
                                                                 "رسائل جديدة " +
-                                                                    (if (badge > 99) "99+" else badge.toString())
+                                                                    (if (tileBadge > 99) "99+" else tileBadge.toString())
                                                         }
                                                         .clip(CircleShape)
                                                         .background(MaterialTheme.colorScheme.error),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        text = if (badge > 99) "99+" else badge.toString(),
+                                                        text = if (tileBadge > 99) "99+" else tileBadge.toString(),
                                                         color = MaterialTheme.colorScheme.onError,
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold
@@ -698,10 +707,14 @@ fun HomeScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.addTile(newTitle, newType, iconPath = newIcon)
+                    val createdRef = viewModel.addTile(newTitle, newType, iconPath = newIcon)
                     newTitle = ""
                     newIcon = ""
                     showAddDialog = false
+                    // البنك الجديد يُنشئ بلاطة بمعرّف refId — نفتح شاشة القالب فورًا.
+                    if (newType == HomeViewModel.TYPE_BANK && createdRef.isNotBlank()) {
+                        onNavigate("bank_template/$createdRef")
+                    }
                 }) { Text("حفظ") }
             },
             dismissButton = {

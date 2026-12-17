@@ -12,6 +12,7 @@ import com.amr.floosy.domain.repository.SmsRuleRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -26,6 +27,24 @@ class NearMissViewModel @Inject constructor(
 
     val nearMisses: StateFlow<List<NearMiss>> = repository.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** كل القواعد مفهرسة بالمعرف لربط رسالة المراجعة بقاعدتها (نظير RulesCardStore.S.find). */
+    val rulesById: StateFlow<Map<String, SmsRule>> = smsRuleRepository.getAll()
+        .map { list -> list.associateBy { it.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
+     * تعديل القاعدة المرتبطة برسالة المراجعة.
+     * لو اتعدلت بنجاح تُشال الرسالة من المراجعة (نظير RulesCardEdit.pop مع after).
+     */
+    fun updateRule(rule: SmsRule, removeNearMissId: String? = null) {
+        viewModelScope.launch {
+            runCatching {
+                smsRuleRepository.update(rule)
+                if (removeNearMissId != null) repository.deleteById(removeNearMissId)
+            }
+        }
+    }
 
     fun delete(id: String) {
         viewModelScope.launch { runCatching { repository.deleteById(id) } }

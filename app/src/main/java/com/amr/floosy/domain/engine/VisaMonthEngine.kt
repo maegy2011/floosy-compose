@@ -347,6 +347,39 @@ object VisaMonthEngine {
     fun monthSummary(entries: List<SmsEntry>, accountNo: String?, monthKey: String): MonthSummary =
         summarize(monthKey, rowsForMonth(entries, accountNo, monthKey))
 
+    // ─── المديونية وصندوقها (نظير VisaMonthStore.debt / sum والقديم visaDebtF) ───
+
+    /**
+     * مديونية شهر معيّن من خريطة رسايل المديونية (مفتاح yyyy-MM → القيمة سالبة).
+     * null لو مفيش رسالة مديونية للشهر (القديم كان يرجّع NaN في نفس الحالة).
+     * نفس حساب BankAhliEngine.latestDebt: القيمة سالبة لأن الرسالة تعرضها موجبة.
+     */
+    fun debtForMonth(debtByMonth: Map<String, Double>, monthKey: String): Double? {
+        val v = debtByMonth[monthKey] ?: return null
+        return if (v.isNaN()) null else v
+    }
+
+    /**
+     * الرصيد الحالي للفيزا في الشهر = المديونية + صافي حركات الشهر (إضافة - خصم).
+     * نفس القديم (BankAhliActivity: showCur):
+     * - فيه مديونية → مديونية + صافي الحركات
+     * - مفيش مديونية وفيه حركات → صافي الحركات وحدها
+     * - مفيش الاتنين → null (الخانة تعرض «—»)
+     */
+    fun currentBalance(debt: Double?, monthNet: Double, hasMonthRows: Boolean): Double? = when {
+        debt != null -> debt + monthNet
+        hasMonthRows -> monthNet
+        else -> null
+    }
+
+    /** نص صندوق المديونية: القيمة كما هي (سالبة) أو «—» لو مفيش رسالة مديونية للشهر. */
+    fun debtText(debt: Double?): String =
+        if (debt == null) "—" else formatMoney(debt)
+
+    /** نص الرصيد الحالي: القيمة أو «—» لو مفيش أي بيانات للشهر. */
+    fun balanceText(balance: Double?): String =
+        if (balance == null) "—" else formatMoney(balance)
+
     // ─── تصنيف الرسايل حسب المرسل (إعدادات قديمة: SettingsActivity.loadTable) ───
 
     /** عدد الرسايل لكل مرسل، مرتّب تنازليًا بالعدد ثم أبجديًا باسم المرسل. */

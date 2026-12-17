@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,8 +56,11 @@ import com.amr.floosy.presentation.components.AdminFeeSection
 import com.amr.floosy.presentation.components.CardImage
 import com.amr.floosy.presentation.components.OpLineMenu
 import com.amr.floosy.presentation.components.TransferFeeSection
+import com.amr.floosy.domain.engine.InstallmentEngine
+import com.amr.floosy.domain.model.InstallmentPlan
 import com.amr.floosy.presentation.viewmodel.BankCardViewModel
 import com.amr.floosy.presentation.viewmodel.BankFeesViewModel
+import com.amr.floosy.presentation.viewmodel.InstallmentViewModel
 import com.amr.floosy.presentation.viewmodel.OpModeViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -112,8 +117,14 @@ fun CardDetailScreen(
     val adminFee by feesVm.adminFee.collectAsStateWithLifecycle()
     val rules by feesVm.rules.collectAsStateWithLifecycle()
     val transferFees by feesVm.transferFees.collectAsStateWithLifecycle()
+    // كارت التقسيط المدمج (نظير InstallmentCardUi القديمة): أقساط الكارت ده فقط
+    val installmentsVm: InstallmentViewModel = hiltViewModel()
+    val installmentPlans by installmentsVm.plans.collectAsStateWithLifecycle()
+    val installmentGaps by installmentsVm.salaryGapsMessage.collectAsStateWithLifecycle()
+    val salaryDates by installmentsVm.salaryDates.collectAsStateWithLifecycle()
 
     LaunchedEffect(cardId) { vm.selectCard(cardId) }
+    LaunchedEffect(cardId) { installmentsVm.selectCard(cardId) }
     LaunchedEffect(card) {
         feesVm.load(cardId, feeKeyOf(card, cardId))
     }
@@ -126,6 +137,7 @@ fun CardDetailScreen(
     var pendingDeleteCard by remember { mutableStateOf(false) }
     var editingMovement by remember { mutableStateOf<com.amr.floosy.domain.model.BankMovement?>(null) }
     var deletingMovement by remember { mutableStateOf<com.amr.floosy.domain.model.BankMovement?>(null) }
+    var installmentExpanded by remember(cardId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Scaffold(
@@ -224,6 +236,17 @@ fun CardDetailScreen(
             // الرصيد الافتتاحي للديبت/المدفوع مقدما فقط؛ الفيزا ليها الفوترة (زي makeEditorCard القديم).
             if (card?.accountType?.contains("Visa") != true) {
                 item { CardOpeningSection(scope = cardId) }
+            }
+            item {
+                InstallmentCardSection(
+                    plans = installmentPlans,
+                    gapMessage = installmentGaps,
+                    salaryDates = salaryDates,
+                    expanded = installmentExpanded,
+                    onToggle = { installmentExpanded = !installmentExpanded },
+                    onOpen = { onNavigate("installments?cardId=$cardId") },
+                    onDelete = { plan -> installmentsVm.deleteById(plan.id) },
+                )
             }
             item {
                 Text(
@@ -473,5 +496,184 @@ private fun vectorImage(card: BankCard?) {
             contentDescription = card?.name,
             modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)),
         )
+    }
+}
+
+/**
+ * كارت التقسيط المطوي المدمج في تفاصيل الكارت — نسخة Compose من InstallmentCardUi.card القديمة:
+ * عنوان «كارت التقسيط (n)» يطوي/يفرد، تنبيه شهور المرتب الناقصة، بنود الأقساط
+ * (المتبقي + الاستحقاق + التقدم + حذف)، وحالة فراغ «مفيش أقساط لسه».
+ * الإضافة والتعديل يفتحان شاشة الأقساط على الكارت ده (installments?cardId=...).
+ */
+@Composable
+private fun InstallmentCardSection(
+    plans: List<InstallmentPlan>,
+    gapMessage: String,
+    salaryDates: List<String>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    onDelete: (InstallmentPlan) -> Unit,
+) {
+    var pendingDelete by remember { mutableStateOf<InstallmentPlan?>(null) }
+    val sorted = remember(plans) { InstallmentEngine.sortedByFirstDate(plans) }
+    val now = System.currentTimeMillis()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "كارت التقسيط (${plans.size})",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (expanded) "▲" else "▼",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (expanded) {
+                Spacer(Modifier.height(8.dp))
+                if (gapMessage.isNotBlank()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                        ),
+                    ) {
+                        Text(
+                            gapMessage,
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OutlinedButton(onClick = onOpen) { Text("إضافة أو تعديل قسط") }
+                }
+                if (sorted.isEmpty()) {
+                    Text(
+                        "مفيش أقساط لسه",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    for (plan in sorted) {
+                        InstallmentMiniRow(
+                            plan = plan,
+                            salaryDates = salaryDates,
+                            now = now,
+                            onEdit = onOpen,
+                            onDelete = { pendingDelete = plan },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    val toDelete = pendingDelete
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("حذف بند القسط") },
+            text = { Text("تمسح بند القسط ده؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDelete(toDelete)
+                    pendingDelete = null
+                }) { Text("امسح", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("لأ") }
+            },
+        )
+    }
+}
+
+/** بند قسط مختصر داخل كارت التقسيط: العنوان والمتبقي فوق ثم الاستحقاق وشريط التقدم. */
+@Composable
+private fun InstallmentMiniRow(
+    plan: InstallmentPlan,
+    salaryDates: List<String>,
+    now: Long,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val done = plan.count > 0 && plan.posted >= plan.count
+    val next = if (done) 0L else InstallmentEngine.nextDue(plan, salaryDates)
+    val overdue = !done && next > 0L && next <= now
+    val remaining = InstallmentEngine.remaining(plan)
+    val progress = if (plan.count > 0) {
+        plan.posted.coerceIn(0, plan.count).toFloat() / plan.count.toFloat()
+    } else 0f
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    plan.name.ifBlank { "قسط" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    String.format(Locale.US, "%,.2f", remaining),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = when {
+                        done -> MaterialTheme.colorScheme.primary
+                        overdue -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+            val dueText = when {
+                done -> "مكتمل"
+                next <= 0L -> "بدون تاريخ استحقاق"
+                else -> "الاستحقاق: ${InstallmentEngine.dayStr(next)}"
+            }
+            val meta = buildString {
+                append(plan.posted)
+                append(" / ")
+                append(plan.count)
+                if (InstallmentEngine.isDeclining(plan)) append(" · متناقص")
+                if (InstallmentEngine.isSalaryMode(plan)) append(" · مرتب")
+            }
+            Text(
+                "$dueText · $meta",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (plan.count > 0) {
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onEdit) { Text("تعديل") }
+                TextButton(onClick = onDelete) {
+                    Text("حذف", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
     }
 }

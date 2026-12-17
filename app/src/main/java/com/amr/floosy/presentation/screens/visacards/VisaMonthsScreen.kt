@@ -79,6 +79,7 @@ fun VisaMonthsScreen(
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val debtByMonth by viewModel.debtByMonth.collectAsStateWithLifecycle()
 
     val opVm: OpModeViewModel = hiltViewModel()
     val opModes by opVm.modes.collectAsStateWithLifecycle()
@@ -131,6 +132,13 @@ fun VisaMonthsScreen(
             OpLineEngine.isCounted(mode)
         }
         VisaMonthEngine.summarize(selectedMonth, counted)
+    }
+    // صندوق المديونية والرصيد الحالي (نظير VisaMonthStore.debt + showCur القديم)
+    val monthDebt = remember(debtByMonth, selectedMonth) {
+        VisaMonthEngine.debtForMonth(debtByMonth, selectedMonth)
+    }
+    val monthBalance = remember(monthDebt, shownSummary, rows) {
+        VisaMonthEngine.currentBalance(monthDebt, shownSummary.net, rows.isNotEmpty())
     }
 
     var moveTarget by remember(cardId) { mutableStateOf<PendingMove?>(null) }
@@ -232,6 +240,18 @@ fun VisaMonthsScreen(
                         label = "الصافي",
                         value = VisaMonthEngine.formatMoney(shownSummary.net),
                         highlighted = false,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    SummaryRow(
+                        label = "المديونية",
+                        value = VisaMonthEngine.debtText(monthDebt),
+                        highlighted = monthDebt != null,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    SummaryRow(
+                        label = "الرصيد الحالي",
+                        value = VisaMonthEngine.balanceText(monthBalance),
+                        highlighted = monthBalance != null && monthBalance < 0,
                     )
                     Spacer(Modifier.height(8.dp))
                     val extra = if (shownSummary.unknownCount > 0) " · غير محدد: ${shownSummary.unknownCount}" else ""

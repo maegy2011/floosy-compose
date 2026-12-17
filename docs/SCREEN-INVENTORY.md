@@ -174,3 +174,51 @@
 10. `NearMissViewModel`: نص القاعدة المرتبطة («كانت هتمسك») + فتح تعديلها.
 11. `Navigation.kt`: تمرير `cardId` لمسار `installments` + ربط `onSettings` في `IconPageScreen` + زر «رسايل محتاجة مراجعة (n)».
 12. `SalaryViewModel.addOrUpdate`: توحيد حسب الشهر (منع تكرار نفس الشهر).
+
+### 5) إغلاق الفجوات السابقة — جولة 17 (ViewModels/Navigation/بيانات)
+
+| المحور | الفجوة القديمة | ما تم |
+|---|---|---|
+| الأهلي | رصيد سابق/مديونية شهرية (`balancesByMonth/debtByMonth`) | `BankAhliExtrasViewModel` + `calculateBankOps` — يعرض «رصيد شهر YYYY-MM» و«الرصيد السابق» للديبت/مدفوع مقدمًا و«مديونية الشهر» للفيزا |
+| الأهلي | عنوان/أيقونة البنك من البلاطة | `title/iconPath` من بلاطة الرئيسية + أيقونة بجانب العنوان |
+| الأهلي | شارة الرسايل الجديدة | `BadgeViewModel.bankBadges` (عدّ عمليات SMS الأحدث من `seen`) + `markBankSeen` |
+| قالب البنك | محرك ناقص (كان لا يشغّل `BankAhliEngine`) | القالب يشتغل بنفس محرك الأهلي كامل (عمليات/إجمالي/شهور ناقصة/كبسولة شهر/صفوف خطأ/نص رسالة/وضع السطر) |
+| الرئيسية | `TilePurge` | حذف البنك: الحركات + القواعد + الافتتاحي + الصور + تصفير المصاريف + تنبيهات الأرصدة + الكروت + البلاطة |
+| الرئيسية | `addTile` لا يرجع `refId` | يرجع `refId` والـ`HomeScreen` تفتح `bank_template/{refId}` تلقائيًا |
+| الرئيسية | شارات البنوك | تظهر على كل بلاطة بنك (سقف 99+ مع وصف) |
+| المركزي | مطابقة رسائل القواعد | `CentralEngine.smsOps` + صف خطأ ⚠ + نافذة نص الرسالة |
+| المركزي | الأقساط | `InstallmentPosted` لنطاق `C_main` + `InstallmentEngine.settle` + دمج في الجدول |
+| المركزي | أول شهر/الشهر الحالي + اسم الشهر | `firstMonth/currentMonth/previousLabel` |
+| المركزي | تحذير المرتب الناقص + قالب الريكوست | `salaryGapsMessage` + `ensureSalaryRequest` |
+| المركزي | إشعار الفوترة + تنبيهات الأرصدة | `NoticeRow(SmsCutoff.notice())` + `alertHit` وكارت تنبيهات |
+| المركزي | عدّادات القواعد + تعديل + 🔴 | مطابق/غير مطابق + `updateRule` + `NearMiss` |
+| المركزي | تعديل حركة يدوية | `updateManual` + زر تعديل + حوار |
+| إعدادات الصفحة | إضافة/حذف كارت | `addCard(bankId)` + `deleteCard` بتأكيد |
+| إعدادات الصفحة | بيانات البنك (اسم/أيقونة/حسابات) | `BankTileInfo` من prefs القديمة + دمج الكروت |
+| إعدادات الصفحة | near-miss وpreview | `nearMissByScope` + `ruleStats` + `updateRule` |
+| الفيزا | صندوق المديونية + الرصيد الحالي | `VisaMonthEngine.debtForMonth/currentBalance` + صفّان في الملخص |
+| المرتب | upsert حسب الشهر | `SalaryViewModel.addOrUpdate` سوّى حسب السنة+الشهر |
+| تفاصيل الكارت | كارت التقسيط المدمج | `InstallmentCardSection` (قابل للطي + تنبيه المرتب + صفوف + حذف) |
+| Navigation | `installments` بلا cardId + زر ⋮ الأيقونة | `installments?cardId={id}` + ربط `IconPage.onSettings` |
+| الإعدادات | وضع العرض الثلاثي | `ThemeMode` (AUTO/LIGHT/DARK) في `AppPreferences` + `FloosyTheme` + 3 اختيارات |
+| الإعدادات | آخر ملف نسخة | `lastBackup` في `BackupUiState` + سطر في الشاشة |
+| الريكوست | تصفير الشارة/Seen | `setSeen/setBadge/refreshBadge` + استدعاء عند فتح الشاشة |
+| قواعد الرسائل | عدّادات + معاينة + صف المراجعة | `ruleCounts` + `openPreview` + صف «رسايل محتاجة مراجعة (n)» (يحتاج تمرير `onNavigate` من Navigation) |
+| NearMiss | نص القاعدة + تعديلها | `rulesById` + «كانت هتمسك: …» + نافذة تعديل |
+| مستقبل SMS | احترام SmsIgnore + سقف near-miss 50 + ترتيب SmsCutoff | تم في `SmsReceiver/SmsCutoff/SmsPerm` |
+| الإشعارات | PendingIntent + معرّفات ثابتة + عدم تسجيل done إلا بعد النشر | تم في `FloosyNotifications/SchedWorker` |
+| FloosyApp | تهيئة القنوات + IslandsWipe | `ensureChannels` + `LegacyCleanup.runOnce` |
+| تصنيف SMS | أرقام عربية/EGP/خصم/إيداع | `SmsParser` موحّد |
+
+### فجوات متبقية بعد جولة 17
+
+1. `BankTileStore` لا كيان Room له → تعديل/حذف حسابات البنك في كارت بيانات البنك غير منفذ (قراءة فقط).
+2. `AdminFeeRepository`/`TransferFeeRepository` لا `delete` → التصفير بدل الحذف.
+3. `SmsRulesScreen` صف «رسايل محتاجة مراجعة» يحتاج تمرير `onNavigate` من `Navigation.kt`.
+4. `PageTheme` بيحسب الوضع الليلي من النظام بدل `ThemeMode` اليدوي.
+5. `BackupManager` يصدّر/يستورد `darkTheme` فقط (بدون `themeMode` الثلاثي).
+6. `SmsCutoff.central/cardSet` جاهزين لكن غير موصولين في شاشات الفيزا.
+7. طلب إذن RECEIVE_SMS غير موصول بأي شاشة.
+8. `MigrationManager` لا يهاجر بعض مفاتيح prefs (`req_ign`, `req_pin`, `req_meta`, `sched_seen/done`, `nearmiss`, `bal_alerts`).
+9. حساب `CentralSalary.needMonth` غير منفذ حرفيًا.
+10. لا تصنيف/إلحاق SMS في Room (القراءة on-demand، زي القديم).

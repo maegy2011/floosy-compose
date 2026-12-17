@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amr.floosy.data.sms.SmsCutoff
 import com.amr.floosy.data.sms.SmsReader
+import com.amr.floosy.domain.engine.BankAhliEngine
 import com.amr.floosy.domain.engine.VisaMonthEngine
 import com.amr.floosy.domain.model.VisaCard
 import com.amr.floosy.domain.model.VisaMonthOp
+import com.amr.floosy.domain.repository.DebtTemplateRepository
 import com.amr.floosy.domain.repository.VisaCardRepository
 import com.amr.floosy.domain.repository.VisaMonthOpRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -32,6 +34,7 @@ import javax.inject.Inject
 class VisaMonthViewModel @Inject constructor(
     private val repository: VisaCardRepository,
     private val monthOpRepository: VisaMonthOpRepository,
+    private val debtTemplateRepository: DebtTemplateRepository,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -69,6 +72,13 @@ class VisaMonthViewModel @Inject constructor(
     private val _notice = MutableStateFlow("")
     val notice: StateFlow<String> = _notice.asStateFlow()
 
+    /**
+     * مديونية كل شهر من رسايل المديونية (مفتاح yyyy-MM → قيمة سالبة) —
+     * استعادة VisaMonthStore.debt / debtByMonth القديمة. فاضية لو مفيش قالب مديونية.
+     */
+    private val _debtByMonth = MutableStateFlow<Map<String, Double>>(emptyMap())
+    val debtByMonth: StateFlow<Map<String, Double>> = _debtByMonth.asStateFlow()
+
     private var cardId: String = ""
     private var loaded: Boolean = false
     private var byMonth: Map<String, List<VisaMonthEngine.VisaMonthRow>> = emptyMap()
@@ -102,6 +112,7 @@ class VisaMonthViewModel @Inject constructor(
             _selectedMonth.value = ""
             _rows.value = emptyList()
             _summary.value = VisaMonthEngine.MonthSummary()
+            _debtByMonth.value = emptyMap()
             _error.value = null
             loaded = false
         }
@@ -123,6 +134,17 @@ class VisaMonthViewModel @Inject constructor(
                 val entries = msgs.map { VisaMonthEngine.SmsEntry(it.addr, it.body, it.dt) }
                 val grouped = VisaMonthEngine.groupByMonth(entries, account)
                 liveByMonth = grouped
+                // المديونية: نفس مصدر BankCardViewModel (رسايل من مدى أوسع + قالب الكارت)
+                val template = debtTemplateFor(cardId)
+                val debtMessages = withContext(Dispatchers.IO) {
+                    SmsReader.read(appContext, SmsCutoff.ago()).map {
+                        BankAhliEngine.MsgData(it.addr, it.body, it.dt)
+                    }
+                }
+                val debtInfo = runCatching {
+                    BankAhliEngine.latestDebt(debtMessages, template)
+                }.getOrNull()
+                _debtByMonth.value = debtInfo?.debtByMonth ?: emptyMap()
                 // نحفظ الصفوف الحية في الجدول حتى تبقى الأشهر القديمة بعد انقطاع الرسايل
                 persist(cardId, grouped)
                 rebuild()
@@ -141,6 +163,18 @@ class VisaMonthViewModel @Inject constructor(
     /** إعادة القراءة من الرسايل (زر التحديث). */
     fun reload() {
         if (cardId.isNotBlank()) load(cardId, force = true)
+    }
+
+    /** قالب رسالة المديونية من الجدول، أو من التفضيلات القديمة dbt_<cardId> (نفس BankCardViewModel). */
+    private suspend fun debtTemplateFor(cardId: String): String {
+        val fromRepo = runCatching { debtTemplateRepository.getOnce(cardId)?.text }
+            .getOrNull()
+            .orEmpty()
+        if (fromRepo.isNotBlank()) return fromRepo
+        return runCatching {
+            appContext.getSharedPreferences("dbt_$cardId", Context.MODE_PRIVATE)
+                .getString("t", "") ?: ""
+        }.getOrDefault("")
     }
 
     /** إعادة التحميل من الجدول المحفوظ فقط (بدون قراءة رسايل جديدة). */

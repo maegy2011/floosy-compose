@@ -143,6 +143,12 @@ fun BackupScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
 
                     Text(
+                        "آخر ملف نسخة: ${state.lastBackup ?: "لا يوجد باك اب بعد"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
                         "النطاق المختار: ${scope.label}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,

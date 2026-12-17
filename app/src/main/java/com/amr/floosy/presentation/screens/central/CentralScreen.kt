@@ -1,5 +1,6 @@
 package com.amr.floosy.presentation.screens.central
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.data.sms.SmsCutoff
+import com.amr.floosy.data.sms.SmsRuleMatcher
 import com.amr.floosy.domain.engine.CentralEngine
+import com.amr.floosy.domain.model.BalanceAlert
 import com.amr.floosy.domain.model.CentralCard
 import com.amr.floosy.domain.model.CentralManual
 import com.amr.floosy.domain.model.CentralRule
@@ -81,6 +85,13 @@ fun CentralScreen(
     val manuals by viewModel.manuals.collectAsStateWithLifecycle()
     val opening by viewModel.opening.collectAsStateWithLifecycle()
     val salaryPosts by viewModel.salaryPosts.collectAsStateWithLifecycle()
+    val balanceAlerts by viewModel.balanceAlerts.collectAsStateWithLifecycle()
+    val salaryGapsMsg by viewModel.salaryGapsMessage.collectAsStateWithLifecycle()
+    val smsMessages by viewModel.smsMessages.collectAsStateWithLifecycle()
+    val postedCentral by viewModel.postedCentral.collectAsStateWithLifecycle()
+    val centralPlans by viewModel.centralPlans.collectAsStateWithLifecycle()
+    val centralNearMissByRule by viewModel.centralNearMissByRule.collectAsStateWithLifecycle()
+    val centralNearMissCount by viewModel.centralNearMissCount.collectAsStateWithLifecycle()
 
     val today = remember { CentralEngine.currentMonth() }
     var ref by remember { mutableStateOf(today) }
@@ -91,6 +102,9 @@ fun CentralScreen(
     var refreshTick by remember { mutableStateOf(0) }
     var pendingManualDelete by remember { mutableStateOf<CentralManual?>(null) }
     var pendingRuleDelete by remember { mutableStateOf<CentralRule?>(null) }
+    var editingManual by remember { mutableStateOf<CentralManual?>(null) }
+    var editingRule by remember { mutableStateOf<CentralRule?>(null) }
+    var detailOp by remember { mutableStateOf<CentralEngine.CentralOpRow?>(null) }
 
     // أول كارت يُختار تلقائياً حتى يظهر جدول الشهر والقواعد والحركات
     LaunchedEffect(cards, selectedId) {
@@ -100,11 +114,33 @@ fun CentralScreen(
     val openingBalance = opening?.balance ?: 0.0
     val openingStart = opening?.start ?: 0L
 
-    val summary = remember(manuals, salaryPosts, ref, openingBalance, openingStart, refreshTick) {
-        CentralEngine.monthSummary(manuals, salaryPosts, ref, openingBalance, openingStart)
+    val smsBodies = remember(smsMessages) { smsMessages.map { it.body } }
+    val ruleStats = remember(rules, smsBodies) {
+        rules.associate { r ->
+            r.id to Pair(
+                SmsRuleMatcher.previewCount(r.text, smsBodies),
+                SmsRuleMatcher.previewNearCount(r.text, smsBodies)
+            )
+        }
+    }
+    val extras = remember(rules, smsMessages, postedCentral, centralPlans, refreshTick) {
+        CentralEngine.smsOps(rules, smsMessages) +
+            CentralEngine.postedRows(postedCentral, centralPlans)
+    }
+    val summary = remember(manuals, salaryPosts, extras, ref, openingBalance, openingStart, refreshTick) {
+        CentralEngine.monthSummary(manuals, salaryPosts, ref, openingBalance, openingStart, extras)
     }
     val salaryDayText = remember(salaryPosts, ref) {
         CentralEngine.salaryDay(salaryPosts, ref)
+    }
+    val monthName = remember(ref) { CentralEngine.MONTHS.getOrNull(ref.month).orEmpty() }
+    val activeAlerts = remember(balanceAlerts, summary.total) {
+        balanceAlerts.filter { CentralEngine.alertHit(it, summary.total) }
+    }
+    LaunchedEffect(summary.salaryMissing, monthName) {
+        if (summary.salaryMissing && monthName.isNotBlank()) {
+            viewModel.ensureSalaryRequest(monthName)
+        }
     }
     val canNext = remember(ref, today) {
         ref.year < today.year || (ref.year == today.year && ref.month < today.month)
@@ -158,7 +194,27 @@ fun CentralScreen(
         ) {
             // ─── صف التحديث ───
             item {
-                RefreshRow(key = "central", onRefresh = { refreshTick++ })
+                RefreshRow(key = "central", onRefresh = {
+                    viewModel.refresh()
+                    refreshTick++
+                })
+            }
+
+            // ─── إشعار الفوترة + تحذير جدول المرتب + تنبيهات الأرصدة ───
+            if (openingStart <= 0L || salaryGapsMsg.isNotBlank() || activeAlerts.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (openingStart <= 0L) {
+                            NoticeRow(SmsCutoff.notice())
+                        }
+                        if (salaryGapsMsg.isNotBlank()) {
+                            NoticeRow(salaryGapsMsg)
+                        }
+                        if (activeAlerts.isNotEmpty()) {
+                            BalanceAlertsCard(activeAlerts, summary.total)
+                        }
+                    }
+                }
             }
 
             // ─── الكروت ───
@@ -215,7 +271,7 @@ fun CentralScreen(
                         Spacer(Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("الرصيد السابق", style = MaterialTheme.typography.labelMedium)
+                                Text(summary.previousLabel, style = MaterialTheme.typography.labelMedium)
                                 Text(
                                     CentralEngine.formatMoney(summary.previous),
                                     style = MaterialTheme.typography.titleMedium
@@ -241,10 +297,10 @@ fun CentralScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
-                            val monthName = CentralEngine.MONTHS.getOrNull(ref.month).orEmpty()
                             if (monthName.isNotBlank()) {
                                 Text(
-                                    "برجاء تسجيل مرتب شهر $monthName",
+                                    "برجاء تسجيل مرتب شهر $monthName" +
+                                        if (summary.currentMonth) " (الشهر الحالي)" else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
@@ -257,7 +313,8 @@ fun CentralScreen(
             // ─── جدول عمليات الشهر ───
             item {
                 Text(
-                    "عمليات ${CentralEngine.monthLabel(ref)}",
+                    "عمليات ${CentralEngine.monthLabel(ref)}" +
+                        if (summary.currentMonth) " — الشهر الحالي" else "",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -274,14 +331,19 @@ fun CentralScreen(
             } else {
                 item { OpsTableHead() }
                 items(summary.rows) { row ->
+                    val sender = row.sender.ifBlank { row.purpose }
                     OpsTableRow(
                         OpTableRow(
-                            sender = row.purpose,
-                            date = row.dateTime,
-                            account = "",
+                            sender = sender,
+                            date = CentralEngine.oneLine(row.dateTime),
+                            account = row.account,
                             type = row.type,
-                            amount = FloosyFormat.money(row.amount)
-                        )
+                            amount = if (row.error) "⚠" else FloosyFormat.money(row.amount),
+                            error = row.error
+                        ),
+                        modifier = Modifier.clickable {
+                            if (row.body.isNotBlank() || row.error) detailOp = row
+                        }
                     )
                 }
             }
@@ -315,6 +377,9 @@ fun CentralScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
+                            IconButton(onClick = { editingManual = m }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+                            }
                             IconButton(onClick = { pendingManualDelete = m }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "حذف")
                             }
@@ -327,25 +392,48 @@ fun CentralScreen(
             if (!selectedId.isNullOrBlank()) {
                 item {
                     Text(
-                        "القواعد (${rules.size})",
+                        "القواعد (${rules.size})" +
+                            if (centralNearMissCount > 0) "  🔴 $centralNearMissCount" else "",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 items(rules, key = { "rule_${it.id}" }) { rule ->
+                    val nearCount = centralNearMissByRule[rule.id] ?: 0
+                    val stats = ruleStats[rule.id]
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(rule.text, modifier = Modifier.weight(1f))
-                            Text(
-                                rule.kind,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (rule.kind.contains("خصم")) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                modifier = Modifier.padding(horizontal = 8.dp)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    (if (nearCount > 0) "🔴 " else "") + rule.text
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        rule.kind,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (rule.kind.contains("خصم")) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    )
+                                    if (stats != null) {
+                                        Text(
+                                            "مطابق ${stats.first} / غير مطابق ${stats.second}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (stats.second > 0) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { editingRule = rule }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+                            }
                             IconButton(onClick = { pendingRuleDelete = rule }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "حذف")
                             }
@@ -440,6 +528,21 @@ fun CentralScreen(
         )
     }
 
+    // ─── تعديل حركة يدوية (نظير CentralManPopUi.manPop) ───
+    editingManual?.let { manual ->
+        ManualDialog(
+            defaultDateTime = manual.dateTime.ifBlank { defaultMonthDateTime(ref, today) },
+            initialAmount = manual.amount,
+            initialPurpose = manual.purpose,
+            title = "تعديل الحركة",
+            onDismiss = { editingManual = null },
+            onConfirm = { amount, purpose, dateTime ->
+                viewModel.updateManual(manual.id, amount, dateTime, purpose)
+                editingManual = null
+            }
+        )
+    }
+
     // ─── تأكيد حذف القاعدة (نظير «تمسح الرسالة دي؟») ───
     pendingRuleDelete?.let { rule ->
         AlertDialog(
@@ -456,6 +559,101 @@ fun CentralScreen(
                 TextButton(onClick = { pendingRuleDelete = null }) { Text("لأ") }
             }
         )
+    }
+
+    // ─── تعديل قاعدة (نظير RulesCardEdit.pop) ───
+    editingRule?.let { rule ->
+        RuleDialog(
+            onDismiss = { editingRule = null },
+            onConfirm = { text, kind ->
+                viewModel.updateRule(rule.id, text, kind)
+                editingRule = null
+            },
+            initialText = rule.text,
+            initialKind = rule.kind,
+            title = "تعديل القاعدة"
+        )
+    }
+
+    // ─── نافذة نص الرسالة (نظير OpTableUi.showMsg) ───
+    detailOp?.let { op ->
+        AlertDialog(
+            onDismissRequest = { detailOp = null },
+            title = { Text(if (op.error) "رسالة غير واضحة" else "تفاصيل الرسالة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("المرسل: ${op.sender.ifBlank { "—" }}")
+                    Text("الحساب: ${op.account.ifBlank { "—" }}")
+                    Text("التاريخ: ${CentralEngine.oneLine(op.dateTime)}")
+                    Text("النوع: ${op.type}")
+                    Text("المبلغ: ${FloosyFormat.money(op.amount)}")
+                    if (op.body.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(op.body, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { detailOp = null }) { Text("تمام") }
+            }
+        )
+    }
+}
+
+// ─── إشعار موحد (نظير CentralBankActivity.notice) ───
+
+@Composable
+private fun NoticeRow(text: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("🔔", modifier = Modifier.padding(end = 8.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+// ─── كارت تنبيهات الأرصدة لنطاق المركزي (نظير BalanceAlertsView.scoped) ───
+
+@Composable
+private fun BalanceAlertsCard(alerts: List<BalanceAlert>, currentBalance: Double) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "تنبيه الأرصدة",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+            for (a in alerts) {
+                Text(
+                    "البنك: ${a.bank.ifBlank { "—" }}" +
+                        if (a.account.isNotBlank()) " · ${a.account}" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "الحد: ${FloosyFormat.money(Math.abs(a.amount))} — الحالي: ${FloosyFormat.money(currentBalance)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
     }
 }
 
@@ -606,13 +804,24 @@ private fun SimpleInputDialog(
 @Composable
 private fun RuleDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String, String) -> Unit
+    onConfirm: (String, String) -> Unit,
+    initialText: String = "",
+    initialKind: String = CentralEngine.KIND_DEDUCT,
+    title: String = "إضافة قاعدة"
 ) {
-    var text by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf(CentralEngine.KIND_DEDUCT) }
+    var text by remember { mutableStateOf(initialText) }
+    var kind by remember {
+        mutableStateOf(
+            if (initialKind.trim() == "إضافة" || initialKind.trim() == CentralEngine.KIND_ADD) {
+                CentralEngine.KIND_ADD
+            } else {
+                CentralEngine.KIND_DEDUCT
+            }
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إضافة قاعدة") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("نص الرسالة") })
@@ -639,18 +848,25 @@ private fun RuleDialog(
 private fun ManualDialog(
     defaultDateTime: String,
     onDismiss: () -> Unit,
-    onConfirm: (Double, String, String) -> Unit
+    onConfirm: (Double, String, String) -> Unit,
+    initialAmount: Double? = null,
+    initialPurpose: String = "",
+    title: String = "إضافة حركة يدوية"
 ) {
-    var amountText by remember { mutableStateOf("") }
-    var positive by remember { mutableStateOf(true) }
-    var purpose by remember { mutableStateOf("") }
+    var amountText by remember {
+        mutableStateOf(
+            initialAmount?.let { String.format(Locale.US, "%.2f", Math.abs(it)) } ?: ""
+        )
+    }
+    var positive by remember { mutableStateOf(initialAmount == null || initialAmount >= 0.0) }
+    var purpose by remember { mutableStateOf(initialPurpose) }
     var dateTime by remember { mutableStateOf(defaultDateTime) }
     var error by remember { mutableStateOf<String?>(null) }
     var showPicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إضافة حركة يدوية") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amr.floosy.data.sms.SmsReader
+import com.amr.floosy.domain.engine.BadgeEngine
 import com.amr.floosy.domain.engine.RequestEngine
 import com.amr.floosy.domain.model.RequestMin
 import com.amr.floosy.domain.model.RequestTemplate
@@ -65,6 +66,43 @@ class RequestViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    // ─── آخر مشاهدة والشارة (نظير RequestStore.getSeen/setSeen/setBadge) ───
+    private val meta = appContext.getSharedPreferences("req_meta", Context.MODE_PRIVATE)
+
+    private val _seen = MutableStateFlow(meta.getLong("seen", 0L))
+    val seen: StateFlow<Long> = _seen.asStateFlow()
+
+    private val _badge = MutableStateFlow(meta.getInt("badge", 0))
+    val badge: StateFlow<Int> = _badge.asStateFlow()
+
+    /** عدد التنبيهات الأحدث من آخر مشاهدة (نظير BadgeEngine.newCount). */
+    private val _newCount = MutableStateFlow(0)
+    val newCount: StateFlow<Int> = _newCount.asStateFlow()
+
+    private fun recountNew() {
+        _newCount.value = BadgeEngine.newCount(_alerts.value.map { it.stamp }, _seen.value)
+    }
+
+    /** حفظ آخر مشاهدة وتصفير الشارة — يُنادى عند فتح شاشة الريكوست. */
+    fun setSeen(stamp: Long = System.currentTimeMillis()) {
+        meta.edit().putLong("seen", stamp).apply()
+        _seen.value = stamp
+        setBadge(0)
+        recountNew()
+    }
+
+    fun setBadge(value: Int) {
+        val safe = value.coerceAtLeast(0)
+        meta.edit().putInt("badge", safe).apply()
+        _badge.value = safe
+    }
+
+    /** إعادة حساب شارة "الجديد" من التنبيهات الحالية (نظير RequestBadge.refresh). */
+    fun refreshBadge() {
+        setBadge(BadgeEngine.count(_alerts.value.map { it.stamp }, _seen.value, 0, false))
+        recountNew()
+    }
+
     /** إعادة تحميل الرسائل المطابقة للقوالب داخل نافذة 30 يومًا. */
     fun refresh() {
         if (_loading.value) return
@@ -98,6 +136,7 @@ class RequestViewModel @Inject constructor(
                     }
                 }
                 _alerts.value = out.sortedByDescending { it.stamp }
+                refreshBadge()
             }.onFailure {
                 _error.value = it.message ?: "خطأ في تحميل الرسايل"
             }

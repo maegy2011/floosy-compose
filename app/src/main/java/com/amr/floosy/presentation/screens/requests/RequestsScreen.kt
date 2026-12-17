@@ -80,6 +80,8 @@ fun RequestsScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
+        // الشارة تُصفَّر عند فتح الصفحة فقط (نظير RequestStore.setSeen/setBadge في RequestActivity)
+        viewModel.setSeen()
     }
 
     val filtered = remember(alerts, query, pins) {

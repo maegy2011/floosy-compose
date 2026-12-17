@@ -19,17 +19,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.amr.floosy.data.settings.AppPreferences
+import com.amr.floosy.data.settings.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
-/** يقرأ الوضع الداكن المحفوظ في AppPreferences حتى يتحكم في الثيم من شاشة الإعدادات. */
+/** يقرأ وضع العرض المحفوظ في AppPreferences حتى يتحكم في الثيم من شاشة الإعدادات. */
 @HiltViewModel
 class ThemeViewModel @Inject constructor(
     appPreferences: AppPreferences
 ) : ViewModel() {
+    val themeMode: StateFlow<ThemeMode> = appPreferences.themeMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.AUTO)
     val darkTheme: StateFlow<Boolean> = appPreferences.darkTheme
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 }
@@ -71,9 +74,14 @@ fun FloosyTheme(
     followStoredPreference: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    // الوضع الداكن المحفوظ من شاشة الإعدادات يتجاوز قيمة النظام افتراضيًا.
+    // وضع العرض المحفوظ (تلقائي/نهاري/ليلي) من شاشة الإعدادات يتجاوز قيمة النظام افتراضيًا.
     val themeViewModel: ThemeViewModel = hiltViewModel()
-    val storedDark by themeViewModel.darkTheme.collectAsStateWithLifecycle()
+    val storedMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
+    val storedDark = when (storedMode) {
+        ThemeMode.AUTO -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
     val useDark = if (followStoredPreference) storedDark else darkTheme
 
     val colorScheme = when {

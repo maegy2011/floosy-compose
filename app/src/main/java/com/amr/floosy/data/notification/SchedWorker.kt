@@ -58,17 +58,18 @@ class SchedWorker(
             val dues = SchedNotifyEngine.due(items, salStamps, now, doneKeys)
             val seen = doneKeys.toMutableSet()
 
-            // إشعار لكل بند مستحق + تسجيل التنفيذ فورًا لمنع التكرار
+            // إشعار لكل بند مستحق + تسجيل التنفيذ فقط بعد نجاح النشر لمنع التكرار
             for (due in dues) {
                 val fullKey = SchedNotifyEngine.dismissKey(due.key)
                 if (fullKey in seen) continue
                 val text = if (due.period.isBlank()) due.text else "${due.text} — ${due.period}"
-                FloosyNotifications.notifySched(
+                val posted = FloosyNotifications.notifySched(
                     applicationContext,
                     "تنبيه مجدول",
                     text,
                     due.key
                 )
+                if (!posted) continue
                 try {
                     entry.smsIgnoreRepository().insert(SmsIgnore(key = fullKey, stamp = now))
                     seen.add(fullKey)
@@ -99,7 +100,8 @@ class SchedWorker(
             val minDue = BadgeEngine.minShouldShow(min, now)
             val count = SchedNotifyEngine.requestCount(dueSchedCount, minDue)
             if (count <= 0) return
-            FloosyNotifications.notifyRequest(applicationContext, count)
+            // لا نعلّم اليوم كمنفذ إلا لو الإشعار اتنشر فعلًا (إذن الإشعارات مرفوض = إعادة المحاولة)
+            if (!FloosyNotifications.notifyRequest(applicationContext, count)) return
             prefs.edit().putLong(KEY_LAST_NOTIFY, System.currentTimeMillis()).apply()
         } catch (_: Exception) {
         }

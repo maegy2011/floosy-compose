@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.domain.model.SmsRule
+import com.amr.floosy.presentation.viewmodel.RuleCounts
 import com.amr.floosy.presentation.viewmodel.SmsRulesViewModel
 
 /** شاشة قواعد رسايل بطاقة: عرض + إضافة (خصم/إضافة) + حذف. */
@@ -53,10 +56,14 @@ import com.amr.floosy.presentation.viewmodel.SmsRulesViewModel
 fun SmsRulesScreen(
     cardId: String,
     onBack: () -> Unit = {},
+    onNavigate: (String) -> Unit = {},
     viewModel: SmsRulesViewModel = hiltViewModel(),
 ) {
     val rules by viewModel.rules.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
+    val counts by viewModel.ruleCounts.collectAsStateWithLifecycle()
+    val pendingNearMiss by viewModel.pendingNearMiss.collectAsStateWithLifecycle()
+    val messageList by viewModel.messageList.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     var editRule by remember { mutableStateOf<SmsRule?>(null) }
@@ -99,6 +106,17 @@ fun SmsRulesScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // صف الرسائل المحتاجة مراجعة لنطاق البطاقة (نظير RulesCardUi.fillList)
+            if (pendingNearMiss > 0) {
+                item(key = "pending_review") {
+                    OutlinedButton(
+                        onClick = { onNavigate("near_miss") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("رسايل محتاجة مراجعة ($pendingNearMiss)")
+                    }
+                }
+            }
             items(rules, key = { it.id }) { rule ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -120,6 +138,22 @@ fun SmsRulesScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Spacer(Modifier.height(4.dp))
+                            val cnt = counts[rule.id] ?: RuleCounts()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = { viewModel.openPreview(rule, true) },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                ) { Text("مطابق ${cnt.matched}") }
+                                TextButton(
+                                    onClick = { viewModel.openPreview(rule, false) },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    ),
+                                ) { Text("غير مطابق ${cnt.near}") }
+                            }
                         }
                         IconButton(onClick = { confirmDeleteId = rule.id }) {
                             Icon(
@@ -174,6 +208,23 @@ fun SmsRulesScreen(
                         if (text.isNotBlank()) {
                             TextButton(onClick = { text = viewModel.autoTemplate(text) }) {
                                 Text("قالب تلقائي")
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (text.isNotBlank() && preview.text == text.trim() &&
+                        (preview.matched > 0 || preview.near > 0)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (preview.matched > 0) {
+                                TextButton(onClick = { viewModel.openPreviewText(text, true) }) {
+                                    Text("عرض المطابق (${preview.matched})")
+                                }
+                            }
+                            if (preview.near > 0) {
+                                TextButton(onClick = { viewModel.openPreviewText(text, false) }) {
+                                    Text("عرض القريبة (${preview.near})")
+                                }
                             }
                         }
                     }
@@ -260,6 +311,22 @@ fun SmsRulesScreen(
                             MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (eText.isNotBlank() && ePreviewText == eText.trim() &&
+                        (preview.matched > 0 || preview.near > 0)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (preview.matched > 0) {
+                                TextButton(onClick = { viewModel.openPreviewText(eText, true) }) {
+                                    Text("عرض المطابق (${preview.matched})")
+                                }
+                            }
+                            if (preview.near > 0) {
+                                TextButton(onClick = { viewModel.openPreviewText(eText, false) }) {
+                                    Text("عرض القريبة (${preview.near})")
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(
@@ -304,6 +371,46 @@ fun SmsRulesScreen(
                     editRule = null
                     viewModel.resetPreview()
                 }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    // ─── قائمة معاينة الرسائل (نظير RulePreviewUi.show) ───
+    messageList?.let { list ->
+        AlertDialog(
+            onDismissRequest = { viewModel.closePreview() },
+            title = {
+                Text(
+                    (if (list.matched) "رسائل مطابقة" else "رسائل قريبة غير مطابقة") +
+                        " (${list.items.size})"
+                )
+            },
+            text = {
+                if (list.items.isEmpty()) {
+                    Text("مفيش رسايل في المدى المحدد")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(list.items) { m ->
+                            Column {
+                                Text(
+                                    "${m.addr} — ${m.dateTime}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    m.body,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.closePreview() }) { Text("قفل") }
             },
         )
     }

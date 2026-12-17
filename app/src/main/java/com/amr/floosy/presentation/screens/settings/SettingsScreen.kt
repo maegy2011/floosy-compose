@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import androidx.lifecycle.viewModelScope
 import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.data.settings.AppPreferences
+import com.amr.floosy.data.settings.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -69,8 +71,15 @@ class SettingsViewModel @Inject constructor(
     val darkTheme: StateFlow<Boolean> = appPreferences.darkTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val themeMode: StateFlow<ThemeMode> = appPreferences.themeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.AUTO)
+
     val pageColors: StateFlow<String> = appPreferences.pageColors
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { runCatching { appPreferences.setThemeMode(mode) } }
+    }
 
     fun setDarkTheme(value: Boolean) {
         viewModelScope.launch { runCatching { appPreferences.setDarkTheme(value) } }
@@ -86,6 +95,7 @@ private fun hasSmsPermission(context: Context): Boolean =
 fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val darkTheme by viewModel.darkTheme.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val pageColors by viewModel.pageColors.collectAsStateWithLifecycle()
     val pageColor = rememberPageColor("settings")
 
@@ -134,25 +144,36 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        "المظهر",
+                        "وضع العرض",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "تلقائي مع النظام أو نهاري أو ليلي",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("الوضع الداكن")
-                        Switch(
-                            checked = darkTheme,
-                            onCheckedChange = { viewModel.setDarkTheme(it) },
-                        )
+                    ThemeMode.values().forEach { mode ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                            )
+                            Text(
+                                mode.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
-                    AnimatedVisibility(visible = darkTheme) {
+                    AnimatedVisibility(visible = themeMode != ThemeMode.AUTO) {
                         Text(
-                            "الوضع الداكن مفعّل",
+                            if (darkTheme) "الوضع الليلي مفعّل" else "الوضع النهاري مفعّل",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

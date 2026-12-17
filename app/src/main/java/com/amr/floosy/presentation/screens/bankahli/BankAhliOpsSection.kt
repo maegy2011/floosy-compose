@@ -38,7 +38,6 @@ import com.amr.floosy.presentation.components.OpLineMenu
 import com.amr.floosy.presentation.components.OpTableRow
 import com.amr.floosy.presentation.components.OpsTableHead
 import com.amr.floosy.presentation.components.OpsTableRow
-import com.amr.floosy.presentation.viewmodel.BankAhliViewModel
 import com.amr.floosy.presentation.viewmodel.OpModeViewModel
 
 private const val PAGE_SIZE = 20
@@ -95,23 +94,20 @@ private fun ErrorOpRow(op: BankAhliEngine.OpRow) {
 @Composable
 fun BankAhliOpsSection(
     cardId: String,
+    ops: List<BankAhliEngine.OpRow>,
+    total: Double?,
+    loading: Boolean,
+    error: String?,
     prepaid: Boolean = false,
-    viewModel: BankAhliViewModel = hiltViewModel(),
+    bankKey: String = BankAhliEngine.BANK_KEY,
+    onModeChanged: () -> Unit = {},
 ) {
-    val opsByCard by viewModel.opsByCard.collectAsStateWithLifecycle()
-    val totalsByCard by viewModel.totalsByCard.collectAsStateWithLifecycle()
-    val loading by viewModel.opsLoading.collectAsStateWithLifecycle()
-    val error by viewModel.opsError.collectAsStateWithLifecycle()
     val modeVm: OpModeViewModel = hiltViewModel()
     val modes by modeVm.modes.collectAsStateWithLifecycle()
     var page by remember(cardId) { mutableStateOf(0) }
     var selMonth by remember(cardId) { mutableStateOf("") }
     var selectedOp by remember { mutableStateOf<BankAhliEngine.OpRow?>(null) }
 
-    LaunchedEffect(cardId) { viewModel.refresh() }
-
-    val ops = opsByCard[cardId].orEmpty()
-    val total = totalsByCard[cardId]
     // شهور الكارت (الأحدث أولًا) كما تجمعها الشاشة القديمة من dateTime.
     val months = remember(ops) {
         ops.map { OpLineEngine.monthOf(it.dateTime) }
@@ -235,7 +231,7 @@ fun BankAhliOpsSection(
                             val isTransferRow = op.type == BankAhliEngine.TYPE_PREPAID_TRANSFER
                             val mode = if (isTransferRow) {
                                 modes.firstOrNull {
-                                    it.id == OpLineEngine.modeId(BankAhliEngine.BANK_KEY, opKey)
+                                    it.id == OpLineEngine.modeId(bankKey, opKey)
                                 }?.mode ?: OpLineEngine.MODE_NORMAL
                             } else {
                                 OpLineEngine.MODE_NORMAL
@@ -268,8 +264,8 @@ fun BankAhliOpsSection(
                                     OpLineMenu(
                                         currentMode = mode,
                                         onSelected = { newMode ->
-                                            modeVm.setMode(BankAhliEngine.BANK_KEY, opKey, newMode)
-                                            viewModel.refresh()
+                                            modeVm.setMode(bankKey, opKey, newMode)
+                                            onModeChanged()
                                         },
                                     )
                                 }

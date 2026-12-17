@@ -17,6 +17,13 @@ object SmsPerm {
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
+    /** إذن استقبال الرسائل — لازم لوصول البث الجديد لمستقبل SmsReceiver. */
+    fun hasReceiveSmsPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECEIVE_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
     fun hasNotificationPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
         return ContextCompat.checkSelfPermission(

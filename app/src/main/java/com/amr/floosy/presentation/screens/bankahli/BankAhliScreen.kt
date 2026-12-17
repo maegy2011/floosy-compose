@@ -3,6 +3,7 @@ package com.amr.floosy.presentation.screens.bankahli
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -58,7 +62,11 @@ import com.amr.floosy.presentation.components.TransferFeeSection
 import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageBackground
 import com.amr.floosy.presentation.components.rememberPageColor
+import com.amr.floosy.R
+import com.amr.floosy.presentation.screens.home.TileIcons
 import com.amr.floosy.presentation.theme.PageColors
+import com.amr.floosy.presentation.viewmodel.BadgeViewModel
+import com.amr.floosy.presentation.viewmodel.BankAhliExtrasViewModel
 import com.amr.floosy.presentation.viewmodel.BankAhliViewModel
 import com.amr.floosy.presentation.viewmodel.MovementSummary
 import com.amr.floosy.presentation.viewmodel.rememberFoldState
@@ -88,6 +96,8 @@ fun BankAhliScreen(
     onNavigate: (String) -> Unit = {},
 ) {
     val vm: BankAhliViewModel = hiltViewModel()
+    val extras: BankAhliExtrasViewModel = hiltViewModel()
+    val badgeVm: BadgeViewModel = hiltViewModel()
     val cards by vm.cards.collectAsStateWithLifecycle()
     val adminFees by vm.adminFees.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
@@ -97,8 +107,18 @@ fun BankAhliScreen(
     val gaps by vm.gapsByCard.collectAsStateWithLifecycle()
     val loading by vm.opsLoading.collectAsStateWithLifecycle()
     val loadError by vm.opsError.collectAsStateWithLifecycle()
+    val opsByCard by vm.opsByCard.collectAsStateWithLifecycle()
+    val balancesByMonth by extras.balancesByMonth.collectAsStateWithLifecycle()
+    val debtByMonth by extras.debtByMonth.collectAsStateWithLifecycle()
+    val bankTitle by extras.title.collectAsStateWithLifecycle()
+    val bankIconPath by extras.iconPath.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { vm.reloadNow() }
+    LaunchedEffect(Unit) {
+        vm.reloadNow()
+        extras.refresh()
+        // البنك اتفتح = الرسايل اتشافت (نظير BankCardsStore.setSeen)
+        badgeVm.markBankSeen(BankAhliEngine.BANK_KEY)
+    }
 
     val pageColor = rememberPageColor(PageColors.AHLI)
     val pageBg = rememberPageBackground(PageColors.AHLI)
@@ -113,7 +133,22 @@ fun BankAhliScreen(
                     navigationIconContentColor = pageOnColor(pageColor),
                     actionIconContentColor = pageOnColor(pageColor)
                 ),
-                title = { Text("بنك الأهلي", fontWeight = FontWeight.Bold) },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val iconRes = TileIcons.resFor(bankIconPath)
+                        if (iconRes != 0) {
+                            Image(
+                                painter = painterResource(id = iconRes),
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                                contentScale = ContentScale.Fit,
+                                colorFilter = ColorFilter.tint(pageOnColor(pageColor))
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(bankTitle, fontWeight = FontWeight.Bold)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
@@ -143,7 +178,10 @@ fun BankAhliScreen(
             item {
                 RefreshRow(
                     key = "ahli",
-                    onRefresh = { vm.refresh() },
+                    onRefresh = {
+                        vm.refresh()
+                        extras.refresh()
+                    },
                 )
             }
             // ─── حالات التحميل والخطأ العامة (نظير UiState.loading / UiState.error) ───
@@ -215,6 +253,12 @@ fun BankAhliScreen(
                     summary = summaries[card.id] ?: MovementSummary(),
                     currentBalance = totals[card.id] ?: card.balance,
                     gaps = gaps[card.id].orEmpty(),
+                    balancesByMonth = balancesByMonth[card.id].orEmpty(),
+                    debtByMonth = debtByMonth[card.id].orEmpty(),
+                    ops = opsByCard[card.id].orEmpty(),
+                    opsTotal = totals[card.id],
+                    opsLoading = loading,
+                    opsError = loadError,
                     adminFeeAmount = adminFees[card.id]?.amount ?: 0.0,
                     adminFeeMode = adminFees[card.id]?.mode ?: 0,
                     cardRules = rules[card.id].orEmpty(),
@@ -222,6 +266,7 @@ fun BankAhliScreen(
                     expanded = fold.open,
                     movements = if (fold.open) movements else emptyList(),
                     onToggleExpand = { fold.toggle() },
+                    onOpsModeChanged = { vm.refresh() },
                     onSaveAdminFee = { amount, mode -> vm.saveAdminFee(card.id, amount, mode) },
                     onSaveTransferFee = { targetKey, mode, value ->
                         vm.saveTransferFee(card, targetKey, mode, value)
@@ -241,6 +286,12 @@ private fun AhliCard(
     summary: MovementSummary,
     currentBalance: Double,
     gaps: String,
+    balancesByMonth: Map<String, Double>,
+    debtByMonth: Map<String, Double>,
+    ops: List<BankAhliEngine.OpRow>,
+    opsTotal: Double?,
+    opsLoading: Boolean,
+    opsError: String?,
     adminFeeAmount: Double,
     adminFeeMode: Int,
     cardRules: List<SmsRule>,
@@ -248,6 +299,7 @@ private fun AhliCard(
     expanded: Boolean,
     movements: List<BankMovement>,
     onToggleExpand: () -> Unit,
+    onOpsModeChanged: () -> Unit,
     onSaveAdminFee: (Double, Int) -> Unit,
     onSaveTransferFee: (String, Int, Double) -> Unit,
     onOpenSmsRules: () -> Unit,
@@ -302,6 +354,39 @@ private fun AhliCard(
             InfoRow(label = "بداية الفترة", value = formatAhliDate(card.periodStart))
             InfoRow(label = "نوع الحساب", value = card.accountType)
             if (card.bankId.isNotBlank()) InfoRow(label = "البنك", value = card.bankId)
+            // ─── الرصيد السابق/المديونية الشهرية (نظير curByMonth/basePrev/debtByMonth) ───
+            if (BankAhliEngine.isPrepaid(card.accountType) && balancesByMonth.isNotEmpty()) {
+                val latest = balancesByMonth.keys.maxOrNull()
+                if (latest != null) {
+                    InfoRow(
+                        label = "رصيد شهر $latest",
+                        value = BankAhliEngine.formatMoney(balancesByMonth[latest] ?: 0.0),
+                    )
+                    val prevKey = balancesByMonth.keys.filter { it < latest }.maxOrNull()
+                    if (prevKey != null) {
+                        InfoRow(
+                            label = "الرصيد السابق ($prevKey)",
+                            value = BankAhliEngine.formatMoney(balancesByMonth[prevKey] ?: 0.0),
+                        )
+                    }
+                }
+            }
+            if (BankAhliEngine.isVisa(card.accountType) && debtByMonth.isNotEmpty()) {
+                val latest = debtByMonth.keys.maxOrNull()
+                if (latest != null) {
+                    InfoRow(
+                        label = "مديونية شهر $latest",
+                        value = BankAhliEngine.formatMoney(debtByMonth[latest] ?: 0.0),
+                    )
+                    val prevKey = debtByMonth.keys.filter { it < latest }.maxOrNull()
+                    if (prevKey != null) {
+                        InfoRow(
+                            label = "مديونية الشهر السابق ($prevKey)",
+                            value = BankAhliEngine.formatMoney(debtByMonth[prevKey] ?: 0.0),
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
@@ -339,7 +424,13 @@ private fun AhliCard(
                 Spacer(Modifier.height(12.dp))
                 BankAhliOpsSection(
                     cardId = card.id,
+                    ops = ops,
+                    total = opsTotal,
+                    loading = opsLoading,
+                    error = opsError,
                     prepaid = BankAhliEngine.isPrepaid(card.accountType),
+                    bankKey = BankAhliEngine.BANK_KEY,
+                    onModeChanged = onOpsModeChanged,
                 )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()

@@ -1,5 +1,7 @@
 package com.amr.floosy.presentation.screens.pagesettings
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,14 +47,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.amr.floosy.presentation.screens.bankcards.CardOpeningSection
+import com.amr.floosy.R
 import com.amr.floosy.data.backup.ScreenBackupManager
+import com.amr.floosy.domain.model.BankCard
+import com.amr.floosy.domain.model.SmsRule
+import com.amr.floosy.presentation.screens.bankcards.CardOpeningSection
 import com.amr.floosy.presentation.theme.PageColors
+import com.amr.floosy.presentation.viewmodel.BankTileInfo
 import com.amr.floosy.presentation.viewmodel.PageSettingsViewModel
 import com.amr.floosy.presentation.viewmodel.ScreenBackupViewModel
 
@@ -127,10 +137,14 @@ fun PageSettingsScreen(
     val cards by viewModel.cards.collectAsStateWithLifecycle()
     val opening by viewModel.opening.collectAsStateWithLifecycle()
     val rules by viewModel.rules.collectAsStateWithLifecycle()
+    val bankTile by viewModel.bankTile.collectAsStateWithLifecycle()
+    val ruleStats by viewModel.ruleStats.collectAsStateWithLifecycle()
+    val nearMissByScope by viewModel.nearMissByScope.collectAsStateWithLifecycle()
 
     LaunchedEffect(pageKey) { viewModel.load(pageKey) }
 
     val title = pageTitle(pageKey)
+    val pageNearMiss = cards.sumOf { nearMissByScope[it.id] ?: 0 }
     val hex = PageColors.hex(colorsJson, pageKey)
     val swatch = PageColors.color(hex)
     val shortcuts = shortcutsFor(pageKey, cards.firstOrNull()?.id)
@@ -160,6 +174,8 @@ fun PageSettingsScreen(
     var ruleCardId by remember { mutableStateOf("") }
     // تأكيد حذف القاعدة (نظير RulesCardUi: «تمسح الرسالة دي؟») — (id to text)
     var pendingRuleDelete by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingCardDelete by remember { mutableStateOf<BankCard?>(null) }
+    var editingRule by remember { mutableStateOf<SmsRule?>(null) }
 
     Scaffold(
         topBar = {
@@ -208,6 +224,9 @@ fun PageSettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        IconButton(onClick = { viewModel.addCard(pageKey) }) {
+                            Icon(Icons.Filled.Add, contentDescription = "إضافة كارت")
+                        }
                     }
                     if (cards.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
@@ -218,6 +237,11 @@ fun PageSettingsScreen(
                         )
                     }
                 }
+            }
+
+            // ─── بيانات البنك: الاسم والأيقونة والحسابات (نظير BankInfoCardUi) ───
+            bankTile?.let { tile ->
+                BankTileCard(tile = tile, pageKey = pageKey)
             }
 
             // ─── كروت الصفحة: قائمة + تعديل + إضافة ───
@@ -239,7 +263,7 @@ fun PageSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { onNavigate("card_editor/null") }) {
+                        TextButton(onClick = { viewModel.addCard(pageKey) }) {
                             Text("إضافة كارت")
                         }
                     }
@@ -251,13 +275,15 @@ fun PageSettingsScreen(
                         )
                     } else {
                         for (card in cards) {
+                            val nearCount = nearMissByScope[card.id] ?: 0
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        card.name.ifBlank { "كارت بدون اسم" },
+                                        card.name.ifBlank { "كارت بدون اسم" } +
+                                            if (nearCount > 0) "  🔴 $nearCount" else "",
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.Medium,
                                     )
@@ -274,6 +300,13 @@ fun PageSettingsScreen(
                                 }
                                 OutlinedButton(onClick = { onNavigate("card_editor/${card.id}") }) {
                                     Text("تعديل")
+                                }
+                                IconButton(onClick = { pendingCardDelete = card }) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "حذف الكارت",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
                                 }
                             }
                         }
@@ -343,7 +376,8 @@ fun PageSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "قواعد الرسائل (${rules.size})",
+                            "قواعد الرسائل (${rules.size})" +
+                                if (pageNearMiss > 0) "  🔴 $pageNearMiss" else "",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
@@ -374,13 +408,15 @@ fun PageSettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         else -> for (rule in rules) {
+                            val nearCount = nearMissByScope[rule.cardId] ?: 0
+                            val stats = ruleStats[rule.id]
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        rule.text,
+                                        (if (nearCount > 0) "🔴 " else "") + rule.text,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium,
                                     )
@@ -391,6 +427,21 @@ fun PageSettingsScreen(
                                         "النوع: ${rule.kind}" + if (cardName != null) " · $cardName" else "",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (stats != null) {
+                                        Text(
+                                            "مطابق ${stats.matched} / غير مطابق ${stats.near}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (stats.near > 0) MaterialTheme.colorScheme.error
+                                            else MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { editingRule = rule }) {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = "تعديل القاعدة",
+                                        tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                                 IconButton(onClick = { pendingRuleDelete = rule.id to rule.text }) {
@@ -597,6 +648,39 @@ fun PageSettingsScreen(
         )
     }
 
+    // ─── تعديل قاعدة (نظير RulesCardEdit) ───
+    editingRule?.let { rule ->
+        RuleEditDialog(
+            initialText = rule.text,
+            initialKind = rule.kind,
+            onDismiss = { editingRule = null },
+            onConfirm = { text, kind ->
+                viewModel.updateRule(rule.id, text, kind)
+                editingRule = null
+            },
+        )
+    }
+
+    // ─── تأكيد حذف الكارت ───
+    pendingCardDelete?.let { card ->
+        AlertDialog(
+            onDismissRequest = { pendingCardDelete = null },
+            title = { Text("حذف الكارت") },
+            text = {
+                Text("تمسح الكارت ${card.name.ifBlank { "بدون اسم" }}؟")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteCard(card.id)
+                    pendingCardDelete = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCardDelete = null }) { Text("لأ") }
+            },
+        )
+    }
+
     // ─── تأكيد حذف القاعدة ───
     pendingRuleDelete?.let { pair ->
         AlertDialog(
@@ -614,4 +698,178 @@ fun PageSettingsScreen(
             },
         )
     }
+}
+
+
+// ─── كارت بيانات البنك: الاسم والأيقونة والحسابات (نظير BankInfoCardUi) ───
+
+@Composable
+private fun BankTileCard(tile: BankTileInfo, pageKey: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BankTileIcon(iconPath = tile.iconPath, pageKey = pageKey)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "بيانات البنك",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        tile.name.ifBlank { "—" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            if (tile.accounts.isNotEmpty()) {
+                Text(
+                    "الحسابات (${tile.accounts.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                for (acc in tile.accounts) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                acc.accountNo.ifBlank { "—" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            if (acc.imagePath.isNotBlank()) {
+                                Text(
+                                    "صورة محفوظة",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (acc.imagePath.isNotBlank()) {
+                            val bmp = remember(acc.imagePath) {
+                                runCatching {
+                                    BitmapFactory.decodeFile(acc.imagePath)?.asImageBitmap()
+                                }.getOrNull()
+                            }
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = "صورة الحساب",
+                                    modifier = Modifier.size(40.dp, 24.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "لا توجد حسابات مسجلة — اضغط + لإضافة كارت",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BankTileIcon(iconPath: String, pageKey: String) {
+    val bmp = remember(iconPath) {
+        if (iconPath.isBlank()) null
+        else runCatching { BitmapFactory.decodeFile(iconPath)?.asImageBitmap() }.getOrNull()
+    }
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = "أيقونة البنك",
+            modifier = Modifier.size(40.dp).clip(CircleShape),
+        )
+    } else {
+        Icon(
+            painter = painterResource(id = defaultBankIcon(pageKey)),
+            contentDescription = "أيقونة البنك",
+            modifier = Modifier.size(40.dp),
+        )
+    }
+}
+
+private fun defaultBankIcon(pageKey: String): Int = when (pageKey) {
+    "central" -> R.drawable.icon_central_bank
+    "ahli", "alahli", "bank_ahli" -> R.drawable.icon_bank_alahli
+    else -> R.drawable.ic_new_card
+}
+
+// ─── حوار تعديل القاعدة (نص + نوع) ───
+
+@Composable
+private fun RuleEditDialog(
+    initialText: String,
+    initialKind: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initialText) }
+    var kind by remember {
+        mutableStateOf(
+            if (initialKind.trim() == "إضافة") "إضافة" else "خصم"
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل قاعدة الرسالة") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("نص الرسالة أو القالب (# بين الأجزاء)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.selectable(
+                            selected = kind == "خصم",
+                            onClick = { kind = "خصم" },
+                            role = Role.RadioButton,
+                        ),
+                    ) {
+                        RadioButton(selected = kind == "خصم", onClick = null)
+                        Text("خصم")
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.selectable(
+                            selected = kind == "إضافة",
+                            onClick = { kind = "إضافة" },
+                            role = Role.RadioButton,
+                        ),
+                    ) {
+                        RadioButton(selected = kind == "إضافة", onClick = null)
+                        Text("إضافة")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (text.isNotBlank()) {
+                    onConfirm(text, kind)
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        },
+    )
 }
