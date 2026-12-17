@@ -2,30 +2,44 @@ package com.amr.floosy.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.amr.floosy.data.local.dao.AdminFeeDao
+import com.amr.floosy.data.local.dao.BalanceAlertDao
 import com.amr.floosy.data.local.dao.BankCardDao
 import com.amr.floosy.data.local.dao.BankMovementDao
 import com.amr.floosy.data.local.dao.CentralCardDao
 import com.amr.floosy.data.local.dao.CentralManualDao
 import com.amr.floosy.data.local.dao.CentralRuleDao
+import com.amr.floosy.data.local.dao.HomeTileDao
 import com.amr.floosy.data.local.dao.InstallmentPlanDao
+import com.amr.floosy.data.local.dao.NearMissDao
+import com.amr.floosy.data.local.dao.OpeningDao
 import com.amr.floosy.data.local.dao.RequestMinDao
 import com.amr.floosy.data.local.dao.RequestTemplateDao
 import com.amr.floosy.data.local.dao.SalaryPostDao
 import com.amr.floosy.data.local.dao.SchedItemDao
+import com.amr.floosy.data.local.dao.SmsIgnoreDao
+import com.amr.floosy.data.local.dao.SmsRuleDao
 import com.amr.floosy.data.local.dao.TransferFeeDao
 import com.amr.floosy.data.local.dao.VisaCardDao
 import com.amr.floosy.data.local.entity.AdminFeeEntity
+import com.amr.floosy.data.local.entity.BalanceAlertEntity
 import com.amr.floosy.data.local.entity.BankCardEntity
 import com.amr.floosy.data.local.entity.BankMovementEntity
 import com.amr.floosy.data.local.entity.CentralCardEntity
 import com.amr.floosy.data.local.entity.CentralManualEntity
 import com.amr.floosy.data.local.entity.CentralRuleEntity
+import com.amr.floosy.data.local.entity.HomeTileEntity
 import com.amr.floosy.data.local.entity.InstallmentPlanEntity
+import com.amr.floosy.data.local.entity.NearMissEntity
+import com.amr.floosy.data.local.entity.OpeningEntity
 import com.amr.floosy.data.local.entity.RequestMinEntity
 import com.amr.floosy.data.local.entity.RequestTemplateEntity
 import com.amr.floosy.data.local.entity.SalaryPostEntity
 import com.amr.floosy.data.local.entity.SchedItemEntity
+import com.amr.floosy.data.local.entity.SmsIgnoreEntity
+import com.amr.floosy.data.local.entity.SmsRuleEntity
 import com.amr.floosy.data.local.entity.TransferFeeEntity
 import com.amr.floosy.data.local.entity.VisaCardEntity
 
@@ -43,9 +57,15 @@ import com.amr.floosy.data.local.entity.VisaCardEntity
         AdminFeeEntity::class,
         CentralCardEntity::class,
         CentralRuleEntity::class,
-        CentralManualEntity::class
+        CentralManualEntity::class,
+        SmsRuleEntity::class,
+        NearMissEntity::class,
+        BalanceAlertEntity::class,
+        HomeTileEntity::class,
+        OpeningEntity::class,
+        SmsIgnoreEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class FloosyDatabase : RoomDatabase() {
@@ -62,4 +82,23 @@ abstract class FloosyDatabase : RoomDatabase() {
     abstract fun centralCardDao(): CentralCardDao
     abstract fun centralRuleDao(): CentralRuleDao
     abstract fun centralManualDao(): CentralManualDao
+    abstract fun smsRuleDao(): SmsRuleDao
+    abstract fun nearMissDao(): NearMissDao
+    abstract fun balanceAlertDao(): BalanceAlertDao
+    abstract fun homeTileDao(): HomeTileDao
+    abstract fun openingDao(): OpeningDao
+    abstract fun smsIgnoreDao(): SmsIgnoreDao
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `sms_rules` (`id` TEXT NOT NULL, `cardId` TEXT NOT NULL, `text` TEXT NOT NULL, `kind` TEXT NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_sms_rules_cardId` ON `sms_rules` (`cardId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `near_miss` (`id` TEXT NOT NULL, `scope` TEXT NOT NULL, `ruleId` TEXT NOT NULL, `body` TEXT NOT NULL, `stamp` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_near_miss_scope` ON `near_miss` (`scope`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `balance_alerts` (`id` TEXT NOT NULL, `bank` TEXT NOT NULL, `account` TEXT NOT NULL, `amount` REAL NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `home_tiles` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `title` TEXT NOT NULL, `refId` TEXT NOT NULL, `iconPath` TEXT NOT NULL, `iconRes` INTEGER NOT NULL, `position` INTEGER NOT NULL, `locked` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `openings` (`scope` TEXT NOT NULL, `start` INTEGER NOT NULL, `balance` REAL NOT NULL, PRIMARY KEY(`scope`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `sms_ignores` (`key` TEXT NOT NULL, `stamp` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+    }
 }

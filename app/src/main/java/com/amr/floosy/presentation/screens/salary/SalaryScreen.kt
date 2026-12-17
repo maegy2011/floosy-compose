@@ -9,15 +9,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -28,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +43,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.engine.InstallmentEngine
 import com.amr.floosy.domain.model.SalaryPost
+import com.amr.floosy.presentation.viewmodel.SalaryMonth
 import com.amr.floosy.presentation.viewmodel.SalaryViewModel
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,47 +63,138 @@ fun SalaryScreen(
     viewModel: SalaryViewModel = hiltViewModel()
 ) {
     val posts by viewModel.posts.collectAsStateWithLifecycle()
+    val months by viewModel.months.collectAsStateWithLifecycle()
+
+    var year by remember { mutableStateOf(InstallmentEngine.nowYear()) }
+    var month by remember { mutableStateOf(InstallmentEngine.nowMonth()) }
     var showDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SalaryPost?>(null) }
+    var pendingDelete by remember { mutableStateOf<SalaryPost?>(null) }
+    var confirmDeleteMonth by remember { mutableStateOf(false) }
+
+    val monthPosts = remember(posts, year, month) {
+        posts.filter { belongsToMonth(it, year, month) }
+            .sortedBy { InstallmentEngine.parseDate(it.dateTime) }
+    }
+    val monthTotal = remember(monthPosts) { monthPosts.sumOf { it.amount } }
+    val label = "${InstallmentEngine.monthLabel(month)} $year"
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("الراتب", fontWeight = FontWeight.Bold) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("الراتب", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                    }
+                }
+            )
+        },
         floatingActionButton = {
-            FloatingActionButton(onClick = { editing = null; showDialog = true }) {
+            FloatingActionButton(onClick = {
+                editing = null
+                showDialog = true
+            }) {
                 Icon(Icons.Filled.Add, contentDescription = "إضافة")
             }
         }
     ) { padding ->
-        if (posts.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) { Text("لا توجد سجلات راتب") }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(posts, key = { it.id }) { post ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${post.amount}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(post.dateTime, style = MaterialTheme.typography.bodySmall)
-                            }
-                            IconButton(onClick = { editing = post; showDialog = true }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "تعديل")
-                            }
-                            IconButton(onClick = { viewModel.deleteById(post.id) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "حذف")
-                            }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                MonthNavigator(
+                    label = label,
+                    onPrev = {
+                        if (month == 0) {
+                            month = 11
+                            year -= 1
+                        } else {
+                            month -= 1
+                        }
+                    },
+                    onNext = {
+                        if (month == 11) {
+                            month = 0
+                            year += 1
+                        } else {
+                            month += 1
                         }
                     }
+                )
+            }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("إجمالي مرتب $label", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                formatMoney(monthTotal),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text("${monthPosts.size} سجل", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (monthPosts.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { confirmDeleteMonth = true }) {
+                            Text("حذف مرتب الشهر", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+            if (monthPosts.isEmpty()) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "لا توجد سجلات راتب لهذا الشهر",
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            } else {
+                items(monthPosts, key = { it.id }) { post ->
+                    SalaryPostRow(
+                        post = post,
+                        onEdit = { editing = post; showDialog = true },
+                        onDelete = { pendingDelete = post }
+                    )
+                }
+            }
+            if (months.isNotEmpty()) {
+                item { Spacer(Modifier.height(8.dp)) }
+                item {
+                    Text(
+                        "كل الشهور",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                items(months, key = { m -> "${m.year}-${m.month}" }) { m ->
+                    MonthSummaryRow(
+                        month = m,
+                        selected = m.year == year && m.month == month,
+                        onClick = {
+                            year = m.year
+                            month = m.month
+                        }
+                    )
                 }
             }
         }
@@ -98,6 +203,7 @@ fun SalaryScreen(
     if (showDialog) {
         SalaryDialog(
             initial = editing,
+            defaultDateTime = defaultDateTime(year, month),
             onDismiss = { showDialog = false },
             onConfirm = { post ->
                 viewModel.addOrUpdate(post)
@@ -105,30 +211,253 @@ fun SalaryScreen(
             }
         )
     }
+
+    val toDelete = pendingDelete
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("حذف سجل راتب") },
+            text = { Text("تمسح سجل الراتب ${formatMoney(toDelete.amount)}؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteById(toDelete.id)
+                    pendingDelete = null
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (confirmDeleteMonth) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteMonth = false },
+            title = { Text("حذف مرتب الشهر") },
+            text = { Text("مسح مرتب شهر $label كله؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteMonthOfYear(year, month)
+                    confirmDeleteMonth = false
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteMonth = false }) { Text("إلغاء") }
+            }
+        )
+    }
 }
 
 @Composable
+private fun MonthNavigator(
+    label: String,
+    onPrev: () -> Unit,
+    onNext: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onNext) { Text("التالي") }
+            Spacer(Modifier.weight(1f))
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onPrev) { Text("السابق") }
+        }
+    }
+}
+
+@Composable
+private fun SalaryPostRow(
+    post: SalaryPost,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    formatMoney(post.amount),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(post.dateTime, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Filled.Edit, contentDescription = "تعديل")
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Filled.Delete, contentDescription = "حذف")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthSummaryRow(
+    month: SalaryMonth,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(month.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                formatMoney(month.total),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun SalaryDialog(
     initial: SalaryPost?,
+    defaultDateTime: String,
     onDismiss: () -> Unit,
     onConfirm: (SalaryPost) -> Unit
 ) {
     var amount by remember { mutableStateOf(initial?.amount?.toString() ?: "") }
-    var dateTime by remember { mutableStateOf(initial?.dateTime ?: "") }
+    var dateTime by remember { mutableStateOf(initial?.dateTime ?: defaultDateTime) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "إضافة راتب" else "تعديل راتب") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("المبلغ") })
-                OutlinedTextField(value = dateTime, onValueChange = { dateTime = it }, label = { Text("التاريخ/الشهر") })
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("المبلغ") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = dateTime,
+                    onValueChange = { dateTime = it },
+                    label = { Text("التاريخ (yyyy-MM-dd HH:mm)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        TextButton(onClick = { showDatePicker = true }) { Text("📅") }
+                    }
+                )
+                error?.let { msg ->
+                    Text(
+                        msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                onConfirm(SalaryPost(id = initial?.id ?: 0L, amount = amount.toDoubleOrNull() ?: 0.0, dateTime = dateTime))
+                val value = amount.trim().toDoubleOrNull()
+                if (value == null) {
+                    error = "أدخل مبلغ صحيح"
+                    return@TextButton
+                }
+                if (InstallmentEngine.parseDate(dateTime) <= 0L) {
+                    error = "أدخل تاريخ صحيح"
+                    return@TextButton
+                }
+                error = null
+                onConfirm(
+                    SalaryPost(
+                        id = initial?.id ?: 0L,
+                        amount = value,
+                        dateTime = InstallmentEngine.flat(dateTime)
+                    )
+                )
             }) { Text("حفظ") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = remember { dateToUtcMillis(dateTime) }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        dateTime = utcMillisToDate(millis)
+                    }
+                    showDatePicker = false
+                }) { Text("تم") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("إلغاء") }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+private fun belongsToMonth(post: SalaryPost, year: Int, month: Int): Boolean {
+    val t = InstallmentEngine.parseDate(post.dateTime)
+    if (t <= 0L) return false
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = t
+    return cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == month
+}
+
+private fun defaultDateTime(year: Int, month: Int): String {
+    val now = Calendar.getInstance()
+    if (now.get(Calendar.YEAR) == year && now.get(Calendar.MONTH) == month) {
+        return InstallmentEngine.fmt(now.timeInMillis, InstallmentEngine.FMT)
+    }
+    return String.format(Locale.US, "%04d-%02d-01 12:00", year, month + 1)
+}
+
+private fun formatMoney(v: Double): String = String.format(Locale.US, "%,.2f", v)
+
+private fun utcMillisToDate(millis: Long): String {
+    val f = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    f.timeZone = TimeZone.getTimeZone("UTC")
+    return f.format(Date(millis)) + " 12:00"
+}
+
+private fun dateToUtcMillis(dt: String): Long? {
+    val t = InstallmentEngine.parseDate(dt)
+    if (t <= 0L) return null
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = t
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    utc.clear()
+    utc.set(
+        cal.get(Calendar.YEAR),
+        cal.get(Calendar.MONTH),
+        cal.get(Calendar.DAY_OF_MONTH),
+        0,
+        0,
+        0
+    )
+    return utc.timeInMillis
 }

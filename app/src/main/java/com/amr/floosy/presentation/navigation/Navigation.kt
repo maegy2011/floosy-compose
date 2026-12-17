@@ -19,7 +19,10 @@ import com.amr.floosy.presentation.screens.salary.SalaryScreen
 import com.amr.floosy.presentation.screens.central.CentralScreen
 import com.amr.floosy.presentation.screens.requests.RequestsScreen
 import com.amr.floosy.presentation.screens.requests.RequestSettingsScreen
+import com.amr.floosy.presentation.screens.settings.BackupScreen
 import com.amr.floosy.presentation.screens.settings.SettingsScreen
+import com.amr.floosy.presentation.screens.sms.BalanceAlertsScreen
+import com.amr.floosy.presentation.screens.sms.SmsRulesScreen
 
 object Routes {
     const val HOME = "home"
@@ -31,6 +34,9 @@ object Routes {
     const val REQUESTS = "requests"
     const val REQUEST_SETTINGS = "request_settings"
     const val SETTINGS = "settings"
+    const val BACKUP = "backup"
+    const val BALANCE_ALERTS = "balance_alerts"
+    const val SMS_RULES = "sms_rules/{cardId}"
     const val CARD_DETAIL = "card_detail/{cardId}"
     const val CARD_EDITOR = "card_editor/{cardId}"
     const val VISA_CARD_EDITOR = "visa_card_editor/{cardId}"
@@ -75,7 +81,23 @@ fun FloosyNavHost(navController: NavHostController = rememberNavController()) {
             RequestSettingsScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { navController.popBackStack() })
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onNavigate = { route -> navController.navigate(route) },
+            )
+        }
+        composable(Routes.BACKUP) {
+            BackupScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Routes.BALANCE_ALERTS) {
+            BalanceAlertsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(
+            route = Routes.SMS_RULES,
+            arguments = listOf(navArgument("cardId") { type = NavType.StringType }),
+        ) { backStack ->
+            val cardId = backStack.arguments?.getString("cardId").orEmpty()
+            SmsRulesScreen(cardId = cardId, onBack = { navController.popBackStack() })
         }
         composable(
             route = Routes.CARD_DETAIL,

@@ -1,6 +1,12 @@
 package com.amr.floosy.presentation.screens.settings
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,42 +14,88 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.amr.floosy.data.settings.AppPreferences
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val appPreferences: AppPreferences
+) : ViewModel() {
+
+    val darkTheme: StateFlow<Boolean> = appPreferences.darkTheme
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val pageColors: StateFlow<String> = appPreferences.pageColors
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    fun setDarkTheme(value: Boolean) {
+        viewModelScope.launch { runCatching { appPreferences.setDarkTheme(value) } }
+    }
+}
+
+private fun hasSmsPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
+        PackageManager.PERMISSION_GRANTED
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
-    var darkTheme by rememberSaveable { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
+    val viewModel: SettingsViewModel = hiltViewModel()
+    val darkTheme by viewModel.darkTheme.collectAsStateWithLifecycle()
+    val pageColors by viewModel.pageColors.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    var smsGranted by remember { mutableStateOf(hasSmsPermission(context)) }
+    val smsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        smsGranted = granted
+    }
+    // تحديث الحالة عند العودة للشاشة (لو الإذن اتغيّر من إعدادات النظام)
+    LaunchedEffect(Unit) {
+        smsGranted = hasSmsPermission(context)
+    }
 
     Scaffold(
         topBar = {
@@ -56,29 +108,37 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // ─── المظهر ───
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("المظهر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "المظهر",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text("الوضع الداكن")
-                        Switch(checked = darkTheme, onCheckedChange = { darkTheme = it })
+                        Switch(
+                            checked = darkTheme,
+                            onCheckedChange = { viewModel.setDarkTheme(it) },
+                        )
                     }
                     AnimatedVisibility(visible = darkTheme) {
                         Text(
@@ -90,32 +150,92 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+            // ─── النسخ الاحتياطي ───
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("النسخ الاحتياطي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "النسخ الاحتياطي",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "تصدير واستيراد كل بيانات التطبيق",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.Button(
-                            onClick = { scope.launch { snackbarHostState.showSnackbar("تم إنشاء نسخة احتياطية") } },
-                        ) {
-                            Icon(Icons.Filled.Backup, contentDescription = null)
-                            Spacer(Modifier.padding(4.dp))
-                            Text("نسخ")
-                        }
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { scope.launch { snackbarHostState.showSnackbar("تمت الاستعادة") } },
-                        ) {
-                            Icon(Icons.Filled.Restore, contentDescription = null)
-                            Spacer(Modifier.padding(4.dp))
-                            Text("استعادة")
-                        }
+                    Button(
+                        onClick = { onNavigate("backup") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Backup, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("النسخ الاحتياطي")
                     }
                 }
             }
 
+            // ─── ألوان الصفحات ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        "ألوان الصفحات",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (pageColors.isBlank()) "الافتراضي" else pageColors,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate("page_colors") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("ألوان الصفحات")
+                    }
+                }
+            }
+
+            // ─── إذن الرسائل ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        "قراءة الرسائل",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "حالة الإذن: " + if (smsGranted) "ممنوح" else "غير ممنوح",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { smsLauncher.launch(Manifest.permission.READ_SMS) },
+                        enabled = !smsGranted,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (smsGranted) "الإذن ممنوح" else "منح إذن قراءة الرسائل")
+                    }
+                }
+            }
+
+            // ─── حول التطبيق ───
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -123,12 +243,20 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Info, contentDescription = null)
-                        Spacer(Modifier.padding(4.dp))
-                        Text("حول التطبيق", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "حول التطبيق",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("فلوسي فين v2.0.0", style = MaterialTheme.typography.bodyMedium)
-                    Text("تطبيق إدارة الأموال", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("فلوسي فين 2.0.0", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "تطبيق إدارة الأموال",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
