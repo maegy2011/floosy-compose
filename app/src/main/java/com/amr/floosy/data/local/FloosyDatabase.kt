@@ -16,6 +16,7 @@ import com.amr.floosy.data.local.dao.InstallmentPlanDao
 import com.amr.floosy.data.local.dao.NearMissDao
 import com.amr.floosy.data.local.dao.OpModeDao
 import com.amr.floosy.data.local.dao.OpMonthDao
+import com.amr.floosy.data.local.dao.SalaryNoteDao
 import com.amr.floosy.data.local.dao.OpeningDao
 import com.amr.floosy.data.local.dao.RequestMinDao
 import com.amr.floosy.data.local.dao.RequestTemplateDao
@@ -37,6 +38,7 @@ import com.amr.floosy.data.local.entity.InstallmentPlanEntity
 import com.amr.floosy.data.local.entity.NearMissEntity
 import com.amr.floosy.data.local.entity.OpModeEntity
 import com.amr.floosy.data.local.entity.OpMonthEntity
+import com.amr.floosy.data.local.entity.SalaryNoteEntity
 import com.amr.floosy.data.local.entity.OpeningEntity
 import com.amr.floosy.data.local.entity.RequestMinEntity
 import com.amr.floosy.data.local.entity.RequestTemplateEntity
@@ -69,9 +71,10 @@ import com.amr.floosy.data.local.entity.VisaCardEntity
         OpeningEntity::class,
         SmsIgnoreEntity::class,
         OpModeEntity::class,
-        OpMonthEntity::class
+        OpMonthEntity::class,
+        SalaryNoteEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class FloosyDatabase : RoomDatabase() {
@@ -96,6 +99,7 @@ abstract class FloosyDatabase : RoomDatabase() {
     abstract fun smsIgnoreDao(): SmsIgnoreDao
     abstract fun opModeDao(): OpModeDao
     abstract fun opMonthDao(): OpMonthDao
+    abstract fun salaryNoteDao(): SalaryNoteDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -115,5 +119,11 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `op_modes` (`id` TEXT NOT NULL, `bank` TEXT NOT NULL, `opKey` TEXT NOT NULL, `mode` INTEGER NOT NULL, PRIMARY KEY(`id`))")
         db.execSQL("CREATE TABLE IF NOT EXISTS `op_months` (`id` TEXT NOT NULL, `cardId` TEXT NOT NULL, `opKey` TEXT NOT NULL, `month` TEXT NOT NULL, PRIMARY KEY(`id`))")
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `salary_notes` (`key` TEXT NOT NULL, `year` INTEGER NOT NULL, `month` INTEGER NOT NULL, `note` TEXT NOT NULL, PRIMARY KEY(`key`))")
     }
 }

@@ -1,16 +1,28 @@
 package com.amr.floosy.presentation.viewmodel
 
+import android.content.Context
 import com.amr.floosy.domain.model.AdminFee
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.BankMovement
 import com.amr.floosy.domain.model.SmsRule
 import com.amr.floosy.domain.model.TransferFee
+import com.amr.floosy.data.sms.SmsCutoff
+import com.amr.floosy.data.sms.SmsReader
+import com.amr.floosy.domain.engine.BankAhliEngine
+import com.amr.floosy.domain.engine.InstallmentEngine
 import com.amr.floosy.domain.repository.AdminFeeRepository
 import com.amr.floosy.domain.repository.BankCardRepository
 import com.amr.floosy.domain.repository.BankMovementRepository
+import com.amr.floosy.domain.repository.InstallmentPlanRepository
+import com.amr.floosy.domain.repository.OpModeRepository
+import com.amr.floosy.domain.repository.OpeningRepository
+import com.amr.floosy.domain.repository.SalaryPostRepository
 import com.amr.floosy.domain.repository.SmsRuleRepository
 import com.amr.floosy.domain.repository.TransferFeeRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,7 +35,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
@@ -161,6 +175,11 @@ class BankAhliViewModel @Inject constructor(
     private val adminFeeRepository: AdminFeeRepository,
     private val transferFeeRepository: TransferFeeRepository,
     private val smsRuleRepository: SmsRuleRepository,
+    @ApplicationContext private val appContext: Context,
+    private val openingRepository: OpeningRepository,
+    private val installmentPlanRepository: InstallmentPlanRepository,
+    private val salaryPostRepository: SalaryPostRepository,
+    private val opModeRepository: OpModeRepository,
 ) : ViewModel() {
 
     val cards: StateFlow<List<BankCard>> = bankCardRepository.getAll()
@@ -178,11 +197,179 @@ class BankAhliViewModel @Inject constructor(
     private val _summaries = MutableStateFlow<Map<String, MovementSummary>>(emptyMap())
     val summaries: StateFlow<Map<String, MovementSummary>> = _summaries.asStateFlow()
 
+    /** عمليات كارت من الرسايل + الحركات المحسوبة (بعد مطابقة القواعد). */
+    private val _opsByCard = MutableStateFlow<Map<String, List<BankAhliEngine.OpRow>>>(emptyMap())
+    val opsByCard: StateFlow<Map<String, List<BankAhliEngine.OpRow>>> = _opsByCard.asStateFlow()
+
+    /** الإجمالي المحسوب لكل كارت. */
+    private val _totalsByCard = MutableStateFlow<Map<String, Double>>(emptyMap())
+    val totalsByCard: StateFlow<Map<String, Double>> = _totalsByCard.asStateFlow()
+
+    /** رسالة الشهور الناقصة من جدول المرتب لكل كارت (فاضية لو مفيش نقص). */
+    private val _gapsByCard = MutableStateFlow<Map<String, String>>(emptyMap())
+    val gapsByCard: StateFlow<Map<String, String>> = _gapsByCard.asStateFlow()
+
+    private val _opsLoading = MutableStateFlow(false)
+    val opsLoading: StateFlow<Boolean> = _opsLoading.asStateFlow()
+
+    private val _opsError = MutableStateFlow<String?>(null)
+    val opsError: StateFlow<String?> = _opsError.asStateFlow()
+
     init {
         viewModelScope.launch {
-            bankCardRepository.getAll().collectLatest { list -> reload(list) }
+            bankCardRepository.getAll().collectLatest { list ->
+                reload(list)
+                computeOps(list)
+            }
         }
     }
+
+    /** إعادة حساب عمليات الرسايل والإجماليات من الرسايل الحية (زر التحديث). */
+    fun refresh() {
+        viewModelScope.launch {
+            val list = runCatching { bankCardRepository.getAll().first() }
+                .getOrDefault(cards.value)
+            computeOps(list)
+        }
+    }
+
+    private suspend fun computeOps(list: List<BankCard>) {
+        if (list.isEmpty()) {
+            _opsByCard.value = emptyMap()
+            _totalsByCard.value = emptyMap()
+            _gapsByCard.value = emptyMap()
+            _opsError.value = null
+            return
+        }
+        _opsLoading.value = true
+        _opsError.value = null
+        try {
+            val salaryDates: List<String> = runCatching {
+                salaryPostRepository.getAll().first().map { it.dateTime }
+            }.getOrDefault(emptyList())
+            val allMessages = withContext(Dispatchers.IO) {
+                SmsReader.invalidate()
+                SmsReader.read(appContext, SmsCutoff.ago()).map {
+                    BankAhliEngine.MsgData(it.addr, it.body, it.dt)
+                }
+            }
+            val opModes: Map<String, Int> = runCatching {
+                opModeRepository.getAll().first()
+                    .filter { it.bank == BankAhliEngine.BANK_KEY }
+                    .associate { it.opKey to it.mode }
+            }.getOrDefault(emptyMap())
+            val nowCal = Calendar.getInstance()
+            val nowYear = nowCal.get(Calendar.YEAR)
+            val nowMonth = nowCal.get(Calendar.MONTH)
+            val now = nowCal.timeInMillis
+            // المدفوع مقدمًا يُعالج أولًا لأن إيداعاته المحسوبة تُحقن في الديبت
+            val ordered = list.sortedBy { if (BankAhliEngine.isPrepaid(it.accountType)) 0 else 1 }
+            val opsMap = HashMap<String, List<BankAhliEngine.OpRow>>()
+            val totalsMap = HashMap<String, Double>()
+            val gapsMap = HashMap<String, String>()
+            val deposits = ArrayList<BankAhliEngine.Deposit>()
+
+            for (card in ordered) {
+                val prepaid = BankAhliEngine.isPrepaid(card.accountType)
+                val visa = BankAhliEngine.isVisa(card.accountType)
+                val rules = runCatching { smsRuleRepository.getByCardOnce(card.id) }
+                    .getOrDefault(emptyList())
+                val opening = runCatching { openingRepository.getOnce(card.id) }.getOrNull()
+                val openingStart = opening?.start ?: 0L
+                val plans = runCatching { installmentPlanRepository.getByCard(card.id).first() }
+                    .getOrDefault(emptyList())
+                val posted = ArrayList<BankAhliEngine.OpRow>()
+                for (plan in plans) {
+                    val postedCount = plan.posted.coerceAtLeast(0).coerceAtMost(plan.count)
+                    for (k in 0 until postedCount) {
+                        val due = InstallmentEngine.dueDate(plan, k, salaryDates)
+                        if (due <= 0L) continue
+                        posted.add(
+                            BankAhliEngine.OpRow(
+                                amount = InstallmentEngine.amountAt(plan, k),
+                                account = card.accountNo,
+                                type = InstallmentEngine.typeAt(plan, k),
+                                dateTime = InstallmentEngine.fmt(due),
+                                stamp = due
+                            )
+                        )
+                    }
+                }
+                val movements = runCatching {
+                    bankMovementRepository.getByCard(card.id).first()
+                }.getOrDefault(emptyList()).map {
+                    BankAhliEngine.MovRow(it.amount, it.account, it.type, it.dateTime, it.stamp)
+                }
+                val adminFee = runCatching { adminFeeRepository.get(card.id) }.getOrNull()
+                val transferFees = runCatching {
+                    transferFeeRepository.getByBank(feeKeyOf(card)).first()
+                }.getOrDefault(emptyList())
+                val defaultCutoff = SmsCutoff.card(card.periodStart, openingStart)
+                val cutoff = when {
+                    prepaid -> if (openingStart > 0L) openingStart else startOfMonth(now)
+                    !visa -> if (openingStart > 0L) openingStart else defaultCutoff
+                    else -> defaultCutoff
+                }
+                val gaps = runCatching {
+                    BankAhliEngine.salaryGaps(plans, salaryDates, nowYear, nowMonth)
+                }.getOrDefault("")
+                val input = BankAhliEngine.CardInput(
+                    cardId = card.id,
+                    accountNo = card.accountNo,
+                    accountType = card.accountType,
+                    balance = card.balance,
+                    periodStart = card.periodStart,
+                    periodBalance = card.periodBalance,
+                    rules = rules,
+                    debtTemplate = debtTemplateFor(card.id),
+                    cutoff = cutoff,
+                    openingHas = opening != null,
+                    openingValue = opening?.balance ?: 0.0,
+                    openingSavedAt = 0L,
+                    movements = movements,
+                    posted = posted,
+                    adminFeeAmount = adminFee?.amount ?: 0.0,
+                    adminFeeMode = adminFee?.mode ?: 0,
+                    adminFeeHistory = adminFee?.history ?: "",
+                    transferFees = transferFees,
+                    prepaidDeposits = if (prepaid) emptyList() else deposits.toList(),
+                    opModes = opModes,
+                    gaps = gaps,
+                    now = now
+                )
+                val calc = BankAhliEngine.buildCardOps(input, allMessages)
+                if (prepaid) deposits.addAll(calc.deposits)
+                opsMap[card.id] = calc.ops
+                totalsMap[card.id] = calc.total
+                gapsMap[card.id] = calc.gaps
+            }
+            _opsByCard.value = opsMap
+            _totalsByCard.value = totalsMap
+            _gapsByCard.value = gapsMap
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _opsError.value = e.message ?: "تعذر حساب حركات الرسايل"
+        } finally {
+            _opsLoading.value = false
+        }
+    }
+
+    private fun startOfMonth(now: Long): Long {
+        val c = Calendar.getInstance()
+        c.timeInMillis = now
+        c.set(Calendar.DAY_OF_MONTH, 1)
+        c.set(Calendar.HOUR_OF_DAY, 0)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+
+    private fun debtTemplateFor(cardId: String): String = runCatching {
+        appContext.getSharedPreferences("dbt_$cardId", Context.MODE_PRIVATE)
+            .getString("t", "") ?: ""
+    }.getOrDefault("")
 
     private suspend fun reload(list: List<BankCard>) {
         val feeMap = mutableMapOf<String, AdminFee>()
@@ -212,7 +399,10 @@ class BankAhliViewModel @Inject constructor(
     }
 
     fun reloadNow() {
-        viewModelScope.launch { reload(cards.value) }
+        viewModelScope.launch {
+            reload(cards.value)
+            computeOps(cards.value)
+        }
     }
 
     /** حركات كارت واحد لعرضها عند فتح الكارت؛ كارت غير محدد = قائمة فارغة. */
@@ -228,6 +418,7 @@ class BankAhliViewModel @Inject constructor(
                 )
             }
             reload(cards.value)
+            computeOps(cards.value)
         }
     }
 
@@ -239,6 +430,7 @@ class BankAhliViewModel @Inject constructor(
                 )
             }
             reload(cards.value)
+            computeOps(cards.value)
         }
     }
 

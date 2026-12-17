@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
@@ -21,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.data.backup.BackupScope
 import com.amr.floosy.presentation.viewmodel.BackupViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -56,19 +60,20 @@ fun BackupScreen(onBack: () -> Unit) {
     val snackbarHostState = remember { SnackbarHostState() }
     var includeImages by remember { mutableStateOf(true) }
     var includeSms by remember { mutableStateOf(false) }
+    var scope by remember { mutableStateOf(BackupScope.ALL) }
 
     // اختيار مكان حفظ النسخة (SAF) — الاسم المقترح: floosy-backup-<timestamp>.json
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
-        if (uri != null) viewModel.exportTo(uri, includeImages, includeSms)
+        if (uri != null) viewModel.exportTo(uri, includeImages, includeSms, scope)
     }
 
     // اختيار ملف نسخة للاستيراد
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri != null) viewModel.importFrom(uri)
+        if (uri != null) viewModel.importFrom(uri, scope)
     }
 
     LaunchedEffect(state.message) {
@@ -105,17 +110,41 @@ fun BackupScreen(onBack: () -> Unit) {
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        "نسخة كاملة من كل البيانات",
+                        "نسخة احتياطية من بياناتك",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "تصدير كل الكروت والحركات والأقساط والإعدادات في ملف JSON واحد، واسترجاعها من ملف نسخة.",
+                        "اختر نطاق البيانات المطلوب تصديره أو استرجاعه — \"الكل\" يصدّر كل الكروت والحركات والأقساط والإعدادات في ملف JSON واحد.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
+
+                    Text(
+                        "النطاق المختار: ${scope.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BackupScope.values().forEach { item ->
+                            FilterChip(
+                                selected = scope == item,
+                                onClick = { scope = item },
+                                enabled = !state.busy,
+                                label = { Text(item.label) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -124,7 +153,7 @@ fun BackupScreen(onBack: () -> Unit) {
                         Checkbox(
                             checked = includeImages,
                             onCheckedChange = { includeImages = it },
-                            enabled = !state.busy,
+                            enabled = !state.busy && scope.includesImages,
                         )
                         Text(
                             "تضمين الصور",
@@ -138,7 +167,7 @@ fun BackupScreen(onBack: () -> Unit) {
                         Checkbox(
                             checked = includeSms,
                             onCheckedChange = { includeSms = it },
-                            enabled = !state.busy,
+                            enabled = !state.busy && scope.includesSms,
                         )
                         Text(
                             "تضمين الرسائل (للعرض فقط — لا تُسترجع)",

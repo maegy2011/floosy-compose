@@ -1,6 +1,61 @@
 package com.amr.floosy.data.backup
 
 /**
+ * نطاق النسخة الاحتياطية — يحدد أي مجموعة بيانات تُصدَّر أو تُسترجَع.
+ * كل نطاق يربط بمجموعة جداول من الجداول الـ19، مع الإعدادات/الصور/الرسايل
+ * حيث تكون ذات صلة (نفس تقسيم BackupScope الفرعي في النسخة القديمة).
+ */
+enum class BackupScope(val label: String) {
+    ALL("الكل"),
+    BANK("كروت البنك"),
+    VISA("كروت الفيزا"),
+    INSTALLMENTS("الأقساط"),
+    SALARY("المرتبات"),
+    CENTRAL("البنك المركزي"),
+    REQUESTS("الريكوستات"),
+    SMS("قواعد الرسائل"),
+    HOME("الرئيسية"),
+    SETTINGS("الإعدادات");
+
+    /** هل يضم النطاق الجدول صاحب هذا المفتاح في JSON؟ */
+    fun includesTable(key: String): Boolean = this == ALL || key in tables
+
+    /** هل يضم النطاق الإعدادات (darkTheme/pageColors)؟ */
+    val includesPreferences: Boolean get() = this == ALL || this == SETTINGS
+
+    /** هل يضم النطاق الصور (ملفات filesDir)؟ */
+    val includesImages: Boolean get() = this == ALL || this == BANK || this == VISA
+
+    /** هل يضم النطاق نسخة الرسايل (للعرض فقط)؟ */
+    val includesSms: Boolean get() = this == ALL || this == SMS
+
+    private val tables: Set<String>
+        get() = when (this) {
+            ALL -> ALL_TABLES
+            BANK -> setOf("bankCards", "bankMovements", "transferFees", "adminFees", "balanceAlerts")
+            VISA -> setOf("visaCards")
+            INSTALLMENTS -> setOf("installmentPlans")
+            SALARY -> setOf("salaryPosts")
+            CENTRAL -> setOf("centralCards", "centralRules", "centralManuals")
+            REQUESTS -> setOf("requestTemplates", "requestMin", "schedItems")
+            SMS -> setOf("smsRules", "nearMiss", "smsIgnores")
+            HOME -> setOf("homeTiles", "openings")
+            SETTINGS -> emptySet()
+        }
+
+    companion object {
+        /** مفاتيح الجداول الـ19 كاملة — نفس ترتيب تصدير BackupManager. */
+        val ALL_TABLES: Set<String> = linkedSetOf(
+            "bankCards", "bankMovements", "visaCards", "installmentPlans",
+            "salaryPosts", "schedItems", "requestTemplates", "requestMin",
+            "transferFees", "adminFees", "centralCards", "centralRules",
+            "centralManuals", "smsRules", "nearMiss", "balanceAlerts",
+            "homeTiles", "openings", "smsIgnores"
+        )
+    }
+}
+
+/**
  * ملخص محتوى النسخة الاحتياطية — يُستخدم للعرض بعد التصدير/الاستيراد
  * ولقراءة ملف نسخة قبل استرجاعه.
  */

@@ -3,13 +3,17 @@ package com.amr.floosy.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amr.floosy.domain.engine.InstallmentEngine
+import com.amr.floosy.domain.model.SalaryNote
 import com.amr.floosy.domain.model.SalaryPost
+import com.amr.floosy.domain.repository.SalaryNoteRepository
 import com.amr.floosy.domain.repository.SalaryPostRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,10 +31,18 @@ data class SalaryMonth(
 
 @HiltViewModel
 class SalaryViewModel @Inject constructor(
-    private val repository: SalaryPostRepository
+    private val repository: SalaryPostRepository,
+    private val noteRepository: SalaryNoteRepository
 ) : ViewModel() {
 
+    /** توافق مع بناء الـ ViewModel بمستودع المرتبات فقط (اختبارات قديمة). */
+    constructor(repository: SalaryPostRepository) : this(repository, EmptySalaryNoteRepository)
+
     val posts: StateFlow<List<SalaryPost>> = repository.getAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** ملاحظات الشهور: مفتاح `yyyy-MM` → نص الملاحظة. */
+    val notes: StateFlow<List<SalaryNote>> = noteRepository.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** الشهور المجمعة من dateTime مع إجمالي كل شهر (الأحدث أولاً). */
@@ -79,6 +91,28 @@ class SalaryViewModel @Inject constructor(
         viewModelScope.launch { runCatching { repository.deleteById(id) } }
     }
 
+    /** نص ملاحظة شهر معيّن (مفتاح `yyyy-MM`) أو نص فارغ. */
+    fun noteFor(key: String): String =
+        notes.value.firstOrNull { it.key == key }?.note ?: ""
+
+    /**
+     * حفظ ملاحظة الشهر؛ النص الفارغ بعد التقليم يمسح الملاحظة (مثل زر المسح في النافذة القديمة).
+     */
+    fun saveNote(key: String, year: Int, month: Int, text: String) {
+        viewModelScope.launch {
+            runCatching {
+                val clean = text.trim()
+                if (clean.isEmpty()) {
+                    noteRepository.deleteById(key)
+                } else {
+                    noteRepository.upsert(
+                        SalaryNote(key = key, year = year, month = month, note = clean)
+                    )
+                }
+            }
+        }
+    }
+
     private fun belongsToMonth(post: SalaryPost, year: Int, month: Int): Boolean {
         val t = InstallmentEngine.parseDate(post.dateTime)
         if (t <= 0L) return false
@@ -111,4 +145,13 @@ class SalaryViewModel @Inject constructor(
             }
             .sortedWith(compareByDescending<SalaryMonth> { it.year }.thenByDescending { it.month })
     }
+}
+
+/** مستودع ملاحظات فارغ: يُستخدم فقط في البناء القديم للمعامل الواحد (اختبارات). */
+private object EmptySalaryNoteRepository : SalaryNoteRepository {
+    override fun getAll(): Flow<List<SalaryNote>> = flowOf(emptyList())
+    override suspend fun getOnce(key: String): SalaryNote? = null
+    override suspend fun upsert(item: SalaryNote) { }
+    override suspend fun deleteById(key: String) { }
+    override suspend fun clear() { }
 }

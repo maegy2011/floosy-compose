@@ -30,9 +30,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +57,7 @@ import com.amr.floosy.presentation.components.CardGalleryStrip
 import com.amr.floosy.presentation.components.CardImage
 import com.amr.floosy.presentation.components.TransferFeeSection
 import com.amr.floosy.presentation.viewmodel.MovementSummary
+import com.amr.floosy.presentation.viewmodel.rememberFoldState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -221,10 +220,6 @@ fun BankTemplateScreen(
     val transferFees by vm.transferFees.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
 
-    var expandedCardId by remember { mutableStateOf<String?>(null) }
-    val expandedMovementsFlow = remember(expandedCardId) { vm.movementsFor(expandedCardId) }
-    val expandedMovements by expandedMovementsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-
     LaunchedEffect(bankId) { vm.bind(bankId) }
     LaunchedEffect(Unit) { vm.reloadNow() }
 
@@ -276,6 +271,9 @@ fun BankTemplateScreen(
                 }
             }
             items(cards, key = { it.id }) { card ->
+                val fold = rememberFoldState("card_${card.id}")
+                val movementsFlow = remember(card.id) { vm.movementsFor(card.id) }
+                val movements by movementsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 TemplateCard(
                     card = card,
                     summary = summaries[card.id] ?: MovementSummary(),
@@ -283,11 +281,9 @@ fun BankTemplateScreen(
                     adminFeeMode = adminFees[card.id]?.mode ?: 0,
                     cardRules = rules[card.id].orEmpty(),
                     cardTransferFees = transferFees[card.id].orEmpty(),
-                    expanded = expandedCardId == card.id,
-                    movements = if (expandedCardId == card.id) expandedMovements else emptyList(),
-                    onToggleExpand = {
-                        expandedCardId = if (expandedCardId == card.id) null else card.id
-                    },
+                    expanded = fold.open,
+                    movements = if (fold.open) movements else emptyList(),
+                    onToggleExpand = { fold.toggle() },
                     onSaveAdminFee = { amount, mode -> vm.saveAdminFee(card.id, amount, mode) },
                     onSaveTransferFee = { targetKey, mode, value ->
                         vm.saveTransferFee(card, targetKey, mode, value)

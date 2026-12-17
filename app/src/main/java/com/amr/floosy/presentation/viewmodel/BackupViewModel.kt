@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amr.floosy.data.backup.BackupManager
+import com.amr.floosy.data.backup.BackupScope
 import com.amr.floosy.data.backup.BackupSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,8 +35,9 @@ class BackupViewModel @Inject constructor(
     /** ينشئ نص JSON للنسخة الاحتياطية بالكامل (بدون كتابة ملف). */
     suspend fun buildExportJson(
         includeImages: Boolean = true,
-        includeSms: Boolean = false
-    ): Result<String> = runCatching { backupManager.exportJson(includeImages, includeSms) }
+        includeSms: Boolean = false,
+        scope: BackupScope = BackupScope.ALL
+    ): Result<String> = runCatching { backupManager.exportJson(includeImages, includeSms, scope) }
 
     /** يقرأ ملف نسخة ويستخرج ملخصه دون استيراد. */
     suspend fun readSummary(uri: Uri): Result<BackupSummary> = runCatching {
@@ -43,11 +45,16 @@ class BackupViewModel @Inject constructor(
     }
 
     /** يكتب النسخة الاحتياطية إلى الملف الذي اختاره المستخدم عبر SAF. */
-    fun exportTo(uri: Uri, includeImages: Boolean = true, includeSms: Boolean = false) {
+    fun exportTo(
+        uri: Uri,
+        includeImages: Boolean = true,
+        includeSms: Boolean = false,
+        scope: BackupScope = BackupScope.ALL
+    ) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, message = null, isError = false) }
             val result = runCatching {
-                val json = backupManager.exportJson(includeImages, includeSms)
+                val json = backupManager.exportJson(includeImages, includeSms, scope)
                 val out = context.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("تعذر فتح الملف للكتابة")
                 out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -72,12 +79,12 @@ class BackupViewModel @Inject constructor(
     }
 
     /** يقرأ ملف JSON ويستورد كل البيانات والإعدادات. */
-    fun importFrom(uri: Uri) {
+    fun importFrom(uri: Uri, scope: BackupScope = BackupScope.ALL) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, message = null, isError = false) }
             val result = runCatching {
                 val text = readText(uri)
-                backupManager.importJson(text)
+                backupManager.importJson(text, scope)
             }
             _state.update { current ->
                 current.copy(

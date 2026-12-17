@@ -52,15 +52,31 @@ class HomeViewModel @Inject constructor(
     fun addTile(title: String, type: Int, refId: String = "", iconPath: String = "") {
         val clean = title.trim()
         if (clean.isEmpty()) return
+        // بنك مخصص جديد = استنساخ محرك الأهلي: معرّف فريد + حساب Debit واحد (نظير BankCloneStore.addClone).
+        val resolvedRef = if (type == TYPE_BANK && refId.isBlank()) {
+            "bank_" + java.util.UUID.randomUUID().toString().take(8)
+        } else {
+            refId
+        }
         viewModelScope.launch {
             runCatching {
+                if (type == TYPE_BANK && refId.isBlank()) {
+                    bankCardRepository.insert(
+                        BankCard(
+                            id = resolvedRef,
+                            name = clean,
+                            accountType = "حساب Debit",
+                            bankId = resolvedRef
+                        )
+                    )
+                }
                 val current = tileRepository.getAllOnce()
                 tileRepository.insert(
                     HomeTile(
                         id = "tile_" + java.util.UUID.randomUUID(),
                         type = type,
                         title = clean,
-                        refId = refId,
+                        refId = resolvedRef,
                         iconPath = iconPath.trim(),
                         iconRes = 0,
                         position = current.size,

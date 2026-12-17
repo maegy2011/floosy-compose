@@ -12,6 +12,7 @@ import com.amr.floosy.data.repository.InstallmentPlanRepositoryImpl
 import com.amr.floosy.data.repository.NearMissRepositoryImpl
 import com.amr.floosy.data.repository.OpModeRepositoryImpl
 import com.amr.floosy.data.repository.OpMonthRepositoryImpl
+import com.amr.floosy.data.repository.SalaryNoteRepositoryImpl
 import com.amr.floosy.data.repository.OpeningRepositoryImpl
 import com.amr.floosy.data.repository.RequestMinRepositoryImpl
 import com.amr.floosy.data.repository.RequestTemplateRepositoryImpl
@@ -33,6 +34,7 @@ import com.amr.floosy.domain.repository.InstallmentPlanRepository
 import com.amr.floosy.domain.repository.NearMissRepository
 import com.amr.floosy.domain.repository.OpModeRepository
 import com.amr.floosy.domain.repository.OpMonthRepository
+import com.amr.floosy.domain.repository.SalaryNoteRepository
 import com.amr.floosy.domain.repository.OpeningRepository
 import com.amr.floosy.domain.repository.RequestMinRepository
 import com.amr.floosy.domain.repository.RequestTemplateRepository
@@ -72,4 +74,5 @@ abstract class RepositoryModule {
     @Binds @Singleton abstract fun bindSmsIgnore(impl: SmsIgnoreRepositoryImpl): SmsIgnoreRepository
     @Binds @Singleton abstract fun bindOpMode(impl: OpModeRepositoryImpl): OpModeRepository
     @Binds @Singleton abstract fun bindOpMonth(impl: OpMonthRepositoryImpl): OpMonthRepository
+    @Binds @Singleton abstract fun bindSalaryNote(impl: SalaryNoteRepositoryImpl): SalaryNoteRepository
 }

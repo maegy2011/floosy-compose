@@ -457,6 +457,13 @@ fun HomeScreen(
                             label = { Text("اتصالات") }
                         )
                     }
+                    if (newType == HomeViewModel.TYPE_BANK) {
+                        Text(
+                            "البنك الجديد يُنشئ حساب Debit ويفتح شاشته الخاصة.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Text(
                         "الأيقونة (اختياري)",
                         style = MaterialTheme.typography.labelMedium,
@@ -786,7 +793,9 @@ private fun routeForTile(tile: HomeTile): String? = when (tile.id) {
     "fix_we", "fix_etisalat", "fix_vodafone" -> null
     else -> when (tile.type) {
         HomeViewModel.TYPE_REQUEST -> "requests"
-        HomeViewModel.TYPE_BANK -> "bank_cards"
+        // بنك مخصص بمعرّف مرجعي يفتح شاشة قالب البنك؛ البلاطة القديمة بلا مرجع تظل على الكروت.
+        HomeViewModel.TYPE_BANK ->
+            if (tile.refId.isNotBlank()) "bank_template/${tile.refId}" else "bank_cards"
         else -> null
     }
 }

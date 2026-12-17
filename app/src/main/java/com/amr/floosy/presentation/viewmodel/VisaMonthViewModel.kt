@@ -41,6 +41,14 @@ class VisaMonthViewModel @Inject constructor(
     private val _rows = MutableStateFlow<List<VisaMonthEngine.VisaMonthRow>>(emptyList())
     val rows: StateFlow<List<VisaMonthEngine.VisaMonthRow>> = _rows.asStateFlow()
 
+    /** كل صفوف البطاقة عبر كل الأشهر (خام بدون تجاوزات الشهر) — تُحسب مرة لكل تحميل. */
+    private val _allRows = MutableStateFlow<List<VisaMonthEngine.VisaMonthRow>>(emptyList())
+    val allRows: StateFlow<List<VisaMonthEngine.VisaMonthRow>> = _allRows.asStateFlow()
+
+    /** كل مفاتيح الأشهر الخام المتاحة (yyyy-MM) مرتّبة تصاعديًا. */
+    private val _allMonths = MutableStateFlow<List<String>>(emptyList())
+    val allMonths: StateFlow<List<String>> = _allMonths.asStateFlow()
+
     private val _summary = MutableStateFlow(VisaMonthEngine.MonthSummary())
     val summary: StateFlow<VisaMonthEngine.MonthSummary> = _summary.asStateFlow()
 
@@ -82,6 +90,8 @@ class VisaMonthViewModel @Inject constructor(
                 byMonth = grouped
                 val keys = grouped.keys.toList()
                 _months.value = keys
+                _allMonths.value = keys
+                _allRows.value = grouped.values.flatten().sortedByDescending { it.stamp }
                 // نحافظ على الشهر المختار لو لسه موجود، وإلا آخر شهر متاح
                 val keep = _selectedMonth.value.takeIf { it in keys } ?: keys.lastOrNull().orEmpty()
                 selectMonthValue(keep)

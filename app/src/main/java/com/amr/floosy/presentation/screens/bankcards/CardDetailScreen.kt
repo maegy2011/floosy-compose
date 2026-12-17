@@ -68,6 +68,9 @@ private fun feeKeyOf(card: BankCard?, cardId: String): String {
     return if (bank.isNotBlank()) bank else cardId
 }
 
+/** عدد صفوف الحركات في الصفحة — نفس UiPager.PAGE_SIZE القديم. */
+private const val PAGE_SIZE = 20
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardDetailScreen(
@@ -91,6 +94,17 @@ fun CardDetailScreen(
             OpLineEngine.isVisible(mode)
         }
     }
+    var movementPage by remember(cardId) { mutableStateOf(0) }
+    val pageCount = if (visibleMovements.isEmpty()) 1
+        else (visibleMovements.size + PAGE_SIZE - 1) / PAGE_SIZE
+    val safePage = movementPage.coerceIn(0, pageCount - 1)
+    val pagedMovements = remember(visibleMovements, safePage) {
+        val from = safePage * PAGE_SIZE
+        if (from >= visibleMovements.size) emptyList()
+        else visibleMovements.subList(from, minOf(from + PAGE_SIZE, visibleMovements.size))
+    }
+    // صفّح الصفحة لأول صفحة عند تغيّر الكارت أو تغيّر قائمة الحركات.
+    LaunchedEffect(cardId, visibleMovements) { movementPage = 0 }
     val adminFee by feesVm.adminFee.collectAsStateWithLifecycle()
     val rules by feesVm.rules.collectAsStateWithLifecycle()
     val transferFees by feesVm.transferFees.collectAsStateWithLifecycle()
@@ -213,7 +227,7 @@ fun CardDetailScreen(
                     )
                 }
             }
-            items(visibleMovements, key = { it.movementId }) { m ->
+            items(pagedMovements, key = { it.movementId }) { m ->
                 val opKey = OpLineEngine.opKey(m.dateTime, m.amount, m.type)
                 val mode = modeMap[OpLineEngine.modeId(cardId, opKey)] ?: OpLineEngine.MODE_NORMAL
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -244,6 +258,29 @@ fun CardDetailScreen(
                                 onSelected = { newMode -> opVm.setMode(cardId, opKey, newMode) },
                             )
                         }
+                    }
+                }
+            }
+            if (visibleMovements.size > PAGE_SIZE) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = { movementPage = (safePage - 1).coerceAtLeast(0) },
+                            enabled = safePage > 0,
+                        ) { Text("السابق") }
+                        Text(
+                            "${safePage + 1} / $pageCount",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                        TextButton(
+                            onClick = { movementPage = (safePage + 1).coerceAtMost(pageCount - 1) },
+                            enabled = safePage + 1 < pageCount,
+                        ) { Text("التالي") }
                     }
                 }
             }

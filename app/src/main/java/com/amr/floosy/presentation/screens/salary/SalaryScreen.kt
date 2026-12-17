@@ -64,10 +64,12 @@ fun SalaryScreen(
 ) {
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val months by viewModel.months.collectAsStateWithLifecycle()
+    val notes by viewModel.notes.collectAsStateWithLifecycle()
 
     var year by remember { mutableStateOf(InstallmentEngine.nowYear()) }
     var month by remember { mutableStateOf(InstallmentEngine.nowMonth()) }
     var showDialog by remember { mutableStateOf(false) }
+    var showNoteDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SalaryPost?>(null) }
     var pendingDelete by remember { mutableStateOf<SalaryPost?>(null) }
     var confirmDeleteMonth by remember { mutableStateOf(false) }
@@ -78,6 +80,10 @@ fun SalaryScreen(
     }
     val monthTotal = remember(monthPosts) { monthPosts.sumOf { it.amount } }
     val label = "${InstallmentEngine.monthLabel(month)} $year"
+    val noteKey = remember(year, month) { monthNoteKey(year, month) }
+    val monthNote = remember(notes, noteKey) {
+        notes.firstOrNull { it.key == noteKey }?.note.orEmpty()
+    }
 
     Scaffold(
         topBar = {
@@ -146,6 +152,30 @@ fun SalaryScreen(
                     }
                 }
             }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (monthNote.isNotBlank()) {
+                            Text(
+                                monthNote,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showNoteDialog = true }) {
+                                Text("ملاحظة الشهر")
+                            }
+                        }
+                    }
+                }
+            }
             if (monthPosts.isNotEmpty()) {
                 item {
                     Row(
@@ -208,6 +238,19 @@ fun SalaryScreen(
             onConfirm = { post ->
                 viewModel.addOrUpdate(post)
                 showDialog = false
+            }
+        )
+    }
+
+    if (showNoteDialog) {
+        SalaryNoteDialog(
+            year = year,
+            month = month,
+            initial = monthNote,
+            onDismiss = { showNoteDialog = false },
+            onSave = { text ->
+                viewModel.saveNote(noteKey, year, month, text)
+                showNoteDialog = false
             }
         )
     }
@@ -437,6 +480,10 @@ private fun defaultDateTime(year: Int, month: Int): String {
 }
 
 private fun formatMoney(v: Double): String = String.format(Locale.US, "%,.2f", v)
+
+/** مفتاح ملاحظة الشهر بصيغة yyyy-MM (الشهر بصفر-الأساس في الواجهة). */
+private fun monthNoteKey(year: Int, month: Int): String =
+    String.format(Locale.US, "%04d-%02d", year, month + 1)
 
 private fun utcMillisToDate(millis: Long): String {
     val f = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)

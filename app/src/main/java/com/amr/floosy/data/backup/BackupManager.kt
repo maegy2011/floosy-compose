@@ -93,12 +93,20 @@ class BackupManager @Inject constructor(
 
     // ─── التصدير ───
 
-    /** يبني نص JSON شامل لكل صفوف Room والإعدادات، مع خيارات الصور والرسايل. */
-    suspend fun exportJson(includeImages: Boolean = true, includeSms: Boolean = false): String {
+    /**
+     * يبني نص JSON شامل لكل صفوف Room والإعدادات، مع خيارات الصور والرسايل.
+     * [scope] يحدد مجموعة الجداول المصدَّرة (الافتراضي الكل للتوافق الخلفي).
+     */
+    suspend fun exportJson(
+        includeImages: Boolean = true,
+        includeSms: Boolean = false,
+        scope: BackupScope = BackupScope.ALL
+    ): String {
         val root = JSONObject()
         root.put("version", VERSION)
         root.put("timestamp", System.currentTimeMillis())
         root.put("deviceTime", System.currentTimeMillis())
+        root.put("scope", scope.name)
 
         val bankCards = bankCardDao.getAll().first()
         val visaCards = visaCardDao.getAll().first()
@@ -147,38 +155,59 @@ class BackupManager @Inject constructor(
         val balanceAlerts = balanceAlertDao.getAll().first()
         val smsIgnores = smsIgnoreDao.getAll().first()
 
-        root.put("bankCards", jsonArrayOf(bankCards.map { it.toJson() }))
-        root.put("bankMovements", jsonArrayOf(bankMovements.map { it.toJson() }))
-        root.put("visaCards", jsonArrayOf(visaCards.map { it.toJson() }))
-        root.put("installmentPlans", jsonArrayOf(installmentPlans.map { it.toJson() }))
-        root.put("salaryPosts", jsonArrayOf(salaryPosts.map { it.toJson() }))
-        root.put("schedItems", jsonArrayOf(schedItems.map { it.toJson() }))
-        root.put("requestTemplates", jsonArrayOf(requestTemplates.map { it.toJson() }))
-        root.put("requestMin", jsonArrayOf(requestMin.map { it.toJson() }))
-        root.put("transferFees", jsonArrayOf(transferFees.map { it.toJson() }))
-        root.put("adminFees", jsonArrayOf(adminFees.map { it.toJson() }))
-        root.put("centralCards", jsonArrayOf(centralCards.map { it.toJson() }))
-        root.put("centralRules", jsonArrayOf(centralRules.map { it.toJson() }))
-        root.put("centralManuals", jsonArrayOf(centralManuals.map { it.toJson() }))
-        root.put("smsRules", jsonArrayOf(smsRules.map { it.toJson() }))
-        root.put("nearMiss", jsonArrayOf(nearMiss.map { it.toJson() }))
-        root.put("balanceAlerts", jsonArrayOf(balanceAlerts.map { it.toJson() }))
-        root.put("homeTiles", jsonArrayOf(homeTiles.map { it.toJson() }))
-        root.put("openings", jsonArrayOf(openings.map { it.toJson() }))
-        root.put("smsIgnores", jsonArrayOf(smsIgnores.map { it.toJson() }))
+        if (scope.includesTable("bankCards"))
+            root.put("bankCards", jsonArrayOf(bankCards.map { it.toJson() }))
+        if (scope.includesTable("bankMovements"))
+            root.put("bankMovements", jsonArrayOf(bankMovements.map { it.toJson() }))
+        if (scope.includesTable("visaCards"))
+            root.put("visaCards", jsonArrayOf(visaCards.map { it.toJson() }))
+        if (scope.includesTable("installmentPlans"))
+            root.put("installmentPlans", jsonArrayOf(installmentPlans.map { it.toJson() }))
+        if (scope.includesTable("salaryPosts"))
+            root.put("salaryPosts", jsonArrayOf(salaryPosts.map { it.toJson() }))
+        if (scope.includesTable("schedItems"))
+            root.put("schedItems", jsonArrayOf(schedItems.map { it.toJson() }))
+        if (scope.includesTable("requestTemplates"))
+            root.put("requestTemplates", jsonArrayOf(requestTemplates.map { it.toJson() }))
+        if (scope.includesTable("requestMin"))
+            root.put("requestMin", jsonArrayOf(requestMin.map { it.toJson() }))
+        if (scope.includesTable("transferFees"))
+            root.put("transferFees", jsonArrayOf(transferFees.map { it.toJson() }))
+        if (scope.includesTable("adminFees"))
+            root.put("adminFees", jsonArrayOf(adminFees.map { it.toJson() }))
+        if (scope.includesTable("centralCards"))
+            root.put("centralCards", jsonArrayOf(centralCards.map { it.toJson() }))
+        if (scope.includesTable("centralRules"))
+            root.put("centralRules", jsonArrayOf(centralRules.map { it.toJson() }))
+        if (scope.includesTable("centralManuals"))
+            root.put("centralManuals", jsonArrayOf(centralManuals.map { it.toJson() }))
+        if (scope.includesTable("smsRules"))
+            root.put("smsRules", jsonArrayOf(smsRules.map { it.toJson() }))
+        if (scope.includesTable("nearMiss"))
+            root.put("nearMiss", jsonArrayOf(nearMiss.map { it.toJson() }))
+        if (scope.includesTable("balanceAlerts"))
+            root.put("balanceAlerts", jsonArrayOf(balanceAlerts.map { it.toJson() }))
+        if (scope.includesTable("homeTiles"))
+            root.put("homeTiles", jsonArrayOf(homeTiles.map { it.toJson() }))
+        if (scope.includesTable("openings"))
+            root.put("openings", jsonArrayOf(openings.map { it.toJson() }))
+        if (scope.includesTable("smsIgnores"))
+            root.put("smsIgnores", jsonArrayOf(smsIgnores.map { it.toJson() }))
 
-        val prefs = JSONObject()
-        prefs.put("darkTheme", appPreferences.darkTheme.first())
-        prefs.put("pageColors", appPreferences.pageColors.first())
-        root.put("preferences", prefs)
+        if (scope.includesPreferences) {
+            val prefs = JSONObject()
+            prefs.put("darkTheme", appPreferences.darkTheme.first())
+            prefs.put("pageColors", appPreferences.pageColors.first())
+            root.put("preferences", prefs)
+        }
 
         // ── الصور الاختيارية: ملفات filesDir كـ Base64 (فقط الأصغر من 8MB وبحد إجمالي) ──
-        if (includeImages) {
+        if (includeImages && scope.includesImages) {
             root.put("images", collectImages(context.filesDir))
         }
 
         // ── الرسايل الاختيارية: للعرض فقط مثل النسخة القديمة (لا تُسترجع) ──
-        if (includeSms) {
+        if (includeSms && scope.includesSms) {
             root.put("sms", collectSms())
         }
 
@@ -264,7 +293,10 @@ class BackupManager @Inject constructor(
      * الصفوف ذات المفاتيح الأساسية تُدمج (REPLACE)، والصفوف ذات id تلقائي
      * تُضاف مرة واحدة بتجاهل المكرر. أي صف فاشل يُحسب في skipped دون إسقاط العملية.
      */
-    suspend fun importJson(json: String): BackupSummary {
+    suspend fun importJson(
+        json: String,
+        scope: BackupScope = BackupScope.ALL
+    ): BackupSummary {
         val root = JSONObject(json)
         val version = root.optInt("version", VERSION)
         if (version > VERSION) throw IllegalArgumentException("إصدار النسخة غير مدعوم: $version")
@@ -274,21 +306,21 @@ class BackupManager @Inject constructor(
         // ── الكروت أولًا لأن الجداول التابعة تشير إليها بمفتاح أجنبي ──
 
         var bankCards = 0
-        root.listAt("bankCards").forEach { o ->
+        root.listAt("bankCards", scope).forEach { o ->
             runCatching { bankCardDao.insert(o.toBankCard()) }
                 .onSuccess { bankCards++ }
                 .onFailure { skipped++ }
         }
 
         var visaCards = 0
-        root.listAt("visaCards").forEach { o ->
+        root.listAt("visaCards", scope).forEach { o ->
             runCatching { visaCardDao.insert(o.toVisaCard()) }
                 .onSuccess { visaCards++ }
                 .onFailure { skipped++ }
         }
 
         var centralCards = 0
-        root.listAt("centralCards").forEach { o ->
+        root.listAt("centralCards", scope).forEach { o ->
             runCatching { centralCardDao.insert(o.toCentralCard()) }
                 .onSuccess { centralCards++ }
                 .onFailure { skipped++ }
@@ -297,28 +329,28 @@ class BackupManager @Inject constructor(
         // ── الحركات والأقساط والأدمن ──
 
         var bankMovements = 0
-        root.listAt("bankMovements").forEach { o ->
+        root.listAt("bankMovements", scope).forEach { o ->
             runCatching { bankMovementDao.insert(o.toBankMovement().copy(movementId = 0)) }
                 .onSuccess { bankMovements++ }
                 .onFailure { skipped++ }
         }
 
         var installmentPlans = 0
-        root.listAt("installmentPlans").forEach { o ->
+        root.listAt("installmentPlans", scope).forEach { o ->
             runCatching { installmentPlanDao.insert(o.toInstallmentPlan()) }
                 .onSuccess { installmentPlans++ }
                 .onFailure { skipped++ }
         }
 
         var adminFees = 0
-        root.listAt("adminFees").forEach { o ->
+        root.listAt("adminFees", scope).forEach { o ->
             runCatching { adminFeeDao.upsert(o.toAdminFee()) }
                 .onSuccess { adminFees++ }
                 .onFailure { skipped++ }
         }
 
         var transferFees = 0
-        root.listAt("transferFees").forEach { o ->
+        root.listAt("transferFees", scope).forEach { o ->
             runCatching { transferFeeDao.upsert(o.toTransferFee()) }
                 .onSuccess { transferFees++ }
                 .onFailure { skipped++ }
@@ -330,7 +362,7 @@ class BackupManager @Inject constructor(
         val salaryKeys = HashSet<String>()
         runCatching { salaryPostDao.getAll().first() }.getOrNull().orEmpty()
             .forEach { salaryKeys.add(it.amount.toString() + "|" + it.dateTime) }
-        root.listAt("salaryPosts").forEach { o ->
+        root.listAt("salaryPosts", scope).forEach { o ->
             val entity = o.toSalaryPost()
             val key = entity.amount.toString() + "|" + entity.dateTime
             if (!salaryKeys.add(key)) return@forEach
@@ -342,7 +374,7 @@ class BackupManager @Inject constructor(
         // ── التذكيرات ──
 
         var schedItems = 0
-        root.listAt("schedItems").forEach { o ->
+        root.listAt("schedItems", scope).forEach { o ->
             runCatching { schedItemDao.insert(o.toSchedItem()) }
                 .onSuccess { schedItems++ }
                 .onFailure { skipped++ }
@@ -354,7 +386,7 @@ class BackupManager @Inject constructor(
         val templateTexts = HashSet<String>()
         runCatching { requestTemplateDao.getAll().first() }.getOrNull().orEmpty()
             .forEach { templateTexts.add(it.text) }
-        root.listAt("requestTemplates").forEach { o ->
+        root.listAt("requestTemplates", scope).forEach { o ->
             val entity = o.toRequestTemplate()
             if (!templateTexts.add(entity.text)) return@forEach
             runCatching { requestTemplateDao.insert(entity.copy(id = 0)) }
@@ -365,7 +397,7 @@ class BackupManager @Inject constructor(
         // ── حد الريكوست (صف واحد id=1) ──
 
         var requestMin = 0
-        root.listAt("requestMin").forEach { o ->
+        root.listAt("requestMin", scope).forEach { o ->
             runCatching { requestMinDao.upsert(o.toRequestMin().copy(id = 1)) }
                 .onSuccess { requestMin++ }
                 .onFailure { skipped++ }
@@ -374,7 +406,7 @@ class BackupManager @Inject constructor(
         // ── قواعد وقيود السنترال ──
 
         var centralRules = 0
-        root.listAt("centralRules").forEach { o ->
+        root.listAt("centralRules", scope).forEach { o ->
             runCatching { centralRuleDao.insert(o.toCentralRule()) }
                 .onSuccess { centralRules++ }
                 .onFailure { skipped++ }
@@ -390,7 +422,7 @@ class BackupManager @Inject constructor(
                 }
             }
         }
-        root.listAt("centralManuals").forEach { o ->
+        root.listAt("centralManuals", scope).forEach { o ->
             val entity = o.toCentralManual()
             val key = manualKey(entity.centralCardId, entity.stamp, entity.amount, entity.dateTime, entity.purpose)
             if (!manualKeys.add(key)) return@forEach
@@ -402,7 +434,7 @@ class BackupManager @Inject constructor(
         // ── قواعد الرسائل ──
 
         var smsRules = 0
-        root.listAt("smsRules").forEach { o ->
+        root.listAt("smsRules", scope).forEach { o ->
             runCatching { smsRuleDao.insert(o.toSmsRule()) }
                 .onSuccess { smsRules++ }
                 .onFailure { skipped++ }
@@ -411,7 +443,7 @@ class BackupManager @Inject constructor(
         // ── الرسائل القريبة ──
 
         var nearMiss = 0
-        root.listAt("nearMiss").forEach { o ->
+        root.listAt("nearMiss", scope).forEach { o ->
             runCatching { nearMissDao.insert(o.toNearMiss()) }
                 .onSuccess { nearMiss++ }
                 .onFailure { skipped++ }
@@ -420,7 +452,7 @@ class BackupManager @Inject constructor(
         // ── تنبيهات الرصيد ──
 
         var balanceAlerts = 0
-        root.listAt("balanceAlerts").forEach { o ->
+        root.listAt("balanceAlerts", scope).forEach { o ->
             runCatching { balanceAlertDao.insert(o.toBalanceAlert()) }
                 .onSuccess { balanceAlerts++ }
                 .onFailure { skipped++ }
@@ -429,7 +461,7 @@ class BackupManager @Inject constructor(
         // ── بلاطات الرئيسية ──
 
         var homeTiles = 0
-        root.listAt("homeTiles").forEach { o ->
+        root.listAt("homeTiles", scope).forEach { o ->
             runCatching { homeTileDao.insert(o.toHomeTile()) }
                 .onSuccess { homeTiles++ }
                 .onFailure { skipped++ }
@@ -438,7 +470,7 @@ class BackupManager @Inject constructor(
         // ── الافتتاحيات ──
 
         var openings = 0
-        root.listAt("openings").forEach { o ->
+        root.listAt("openings", scope).forEach { o ->
             runCatching { openingDao.upsert(o.toOpening()) }
                 .onSuccess { openings++ }
                 .onFailure { skipped++ }
@@ -447,7 +479,7 @@ class BackupManager @Inject constructor(
         // ── تجاهل الرسائل ──
 
         var smsIgnores = 0
-        root.listAt("smsIgnores").forEach { o ->
+        root.listAt("smsIgnores", scope).forEach { o ->
             runCatching { smsIgnoreDao.insert(o.toSmsIgnore()) }
                 .onSuccess { smsIgnores++ }
                 .onFailure { skipped++ }
@@ -456,7 +488,9 @@ class BackupManager @Inject constructor(
         // ── الإعدادات ──
 
         var preferences = 0
-        root.optJSONObject("preferences")?.let { p ->
+        root.optJSONObject("preferences")
+            ?.takeIf { scope.includesPreferences }
+            ?.let { p ->
             if (p.has("darkTheme")) {
                 runCatching { appPreferences.setDarkTheme(p.optBoolean("darkTheme", false)) }
                     .onSuccess { preferences++ }
@@ -472,7 +506,9 @@ class BackupManager @Inject constructor(
         // ── الصور: تُسترجَع على filesDir مع رفض أي مسار خطير ──
 
         var imageCount = 0
-        root.optJSONObject("images")?.let { images ->
+        root.optJSONObject("images")
+            ?.takeIf { scope.includesImages }
+            ?.let { images ->
             val names = images.keys()
             while (names.hasNext()) {
                 val name = names.next()
@@ -492,7 +528,9 @@ class BackupManager @Inject constructor(
         }
 
         // الرسايل للعرض فقط — أندرويد يمنع كتابتها، فتُعدّ دون استرجاع
-        val smsCount = root.optJSONArray("sms")?.length() ?: 0
+        val smsCount = if (scope.includesSms) {
+            root.optJSONArray("sms")?.length() ?: 0
+        } else 0
 
         return BackupSummary(
             timestamp = root.optLong("timestamp", 0L),
@@ -555,6 +593,10 @@ private fun JSONObject.listAt(key: String): List<JSONObject> {
     val one = optJSONObject(key)
     return if (one != null) listOf(one) else emptyList()
 }
+
+/** نسخة مراعية لنطاق الباك اب: ترجع فاضية لو الجدول خارج النطاق المختار. */
+private fun JSONObject.listAt(key: String, scope: BackupScope): List<JSONObject> =
+    if (scope.includesTable(key)) listAt(key) else emptyList()
 
 // ─── Entity → JSON ───
 

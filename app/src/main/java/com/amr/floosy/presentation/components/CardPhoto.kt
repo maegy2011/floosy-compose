@@ -7,21 +7,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -35,19 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +64,10 @@ object CardImageStore {
         return safe
     }
 
-    /** فك ترميز صورة المعرض مصغّرة لتفادي استهلاك الذاكرة؛ null عند الفشل. */
+    /**
+     * فك ترميز صورة المعرض مصغّرة لتفادي استهلاك الذاكرة؛ null عند الفشل.
+     * ImageDecoder يطبّق اتجاه EXIF تلقائيًا.
+     */
     fun decodeUri(context: Context, uri: Uri, maxSide: Int = 2400): Bitmap? {
         return try {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -96,57 +82,6 @@ object CardImageStore {
             null
         }
     }
-}
-
-/** حجم الصورة المعروضة داخل الإطار بعد الملاءمة (قبل التكبير). */
-private fun baseDisplaySize(bw: Float, bh: Float, boxW: Float, boxH: Float): Pair<Float, Float> {
-    val fit = minOf(boxW / bw, boxH / bh)
-    return Pair(bw * fit, bh * fit)
-}
-
-private fun minCropScale(bw: Float, bh: Float, boxW: Float, boxH: Float): Float {
-    val base = baseDisplaySize(bw, bh, boxW, boxH)
-    return maxOf(1f, boxW / base.first, boxH / base.second)
-}
-
-private fun clampCropOffset(
-    offset: Offset,
-    scale: Float,
-    baseW: Float,
-    baseH: Float,
-    boxW: Float,
-    boxH: Float,
-): Offset {
-    val maxX = maxOf(0f, (baseW * scale - boxW) / 2f)
-    val maxY = maxOf(0f, (baseH * scale - boxH) / 2f)
-    return Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY))
-}
-
-/** قص المنطقة الظاهرة داخل الإطار من الصورة ثم تصغيرها لحجم مناسب للتخزين. */
-private fun cropToFrame(
-    src: Bitmap,
-    baseW: Float,
-    baseH: Float,
-    scale: Float,
-    offset: Offset,
-    boxW: Float,
-    boxH: Float,
-): Bitmap {
-    val bw = src.width.toFloat()
-    val bh = src.height.toFloat()
-    val dispW = baseW * scale
-    val dispH = baseH * scale
-    val left = boxW / 2f + offset.x - dispW / 2f
-    val top = boxH / 2f + offset.y - dispH / 2f
-    val srcLeft = ((-left) / dispW * bw).toInt().coerceIn(0, maxOf(0, src.width - 1))
-    val srcTop = ((-top) / dispH * bh).toInt().coerceIn(0, maxOf(0, src.height - 1))
-    val srcW = (boxW / dispW * bw).toInt().coerceIn(1, maxOf(1, src.width - srcLeft))
-    val srcH = (boxH / dispH * bh).toInt().coerceIn(1, maxOf(1, src.height - srcTop))
-    val cropped = Bitmap.createBitmap(src, srcLeft, srcTop, srcW, srcH)
-    if (cropped.width <= CardImageStore.OUTPUT_MAX_WIDTH) return cropped
-    val ratio = CardImageStore.OUTPUT_MAX_WIDTH.toFloat() / cropped.width.toFloat()
-    val outH = maxOf(1, (cropped.height * ratio).toInt())
-    return Bitmap.createScaledBitmap(cropped, CardImageStore.OUTPUT_MAX_WIDTH, outH, true)
 }
 
 /** عرض صورة كارت من الحقل image (اسم ملف أو مسار) عبر Coil مع بديل عند غيابها. */
@@ -178,13 +113,17 @@ fun CardImage(
     }
 }
 
-/** منتقي صورة الكارت: معرض الصور ثم قص أساسي بنسبة وجه الكارت وحفظ نسخة في filesDir. */
+/**
+ * منتقي صورة الكارت: معرض الصور ثم استوديو القص بنسبة aspect (وجه الكارت أو مربع)
+ * وحفظ نسخة JPEG في filesDir.
+ */
 @Composable
 fun CardPhotoPicker(
     image: String,
     fileName: String,
     onImageChanged: (String) -> Unit,
     modifier: Modifier = Modifier,
+    aspect: Float = CardImageStore.CARD_ASPECT,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -235,6 +174,7 @@ fun CardPhotoPicker(
     pendingBitmap?.let { bmp ->
         CropDialog(
             bitmap = bmp,
+            aspect = aspect,
             onDismiss = { pendingBitmap = null },
             onConfirm = { cropped ->
                 scope.launch {
@@ -252,92 +192,14 @@ fun CardPhotoPicker(
 @Composable
 private fun CropDialog(
     bitmap: Bitmap,
+    aspect: Float,
     onDismiss: () -> Unit,
     onConfirm: (Bitmap) -> Unit,
 ) {
-    val bw = bitmap.width.toFloat()
-    val bh = bitmap.height.toFloat()
-    var rawScale by remember { mutableStateOf(1f) }
-    var rawOffset by remember { mutableStateOf(Offset.Zero) }
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
-
-    val boxW = boxSize.width.toFloat()
-    val boxH = boxSize.height.toFloat()
-    val hasBox = boxW > 0f && boxH > 0f
-    val base = if (hasBox) baseDisplaySize(bw, bh, boxW, boxH) else Pair(bw, bh)
-    val minScale = if (hasBox) minCropScale(bw, bh, boxW, boxH) else 1f
-    val scale = maxOf(rawScale, minScale)
-    val offset = if (hasBox) clampCropOffset(rawOffset, scale, base.first, base.second, boxW, boxH) else rawOffset
-
-    fun applyTransform(factor: Float, pan: Offset) {
-        if (!hasBox) return
-        val curScale = maxOf(rawScale, minScale)
-        val curOffset = clampCropOffset(rawOffset, curScale, base.first, base.second, boxW, boxH)
-        val ns = (curScale * factor).coerceIn(minScale, minScale * 5f)
-        rawScale = ns
-        rawOffset = clampCropOffset(curOffset + pan, ns, base.first, base.second, boxW, boxH)
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("قص صورة الكارت", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "حرّك الصورة بإصبعك أو استخدم أزرار التكبير لضبط الإطار",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(CardImageStore.CARD_ASPECT)
-                        .clipToBounds()
-                        .background(Color.Black)
-                        .onSizeChanged { boxSize = it }
-                        .pointerInput(boxSize, bitmap) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                applyTransform(zoom, pan)
-                            }
-                        },
-                ) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "معاينة القص",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = offset.x
-                                translationY = offset.y
-                            },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { applyTransform(0.8f, Offset.Zero) }) { Text("تصغير −") }
-                        TextButton(onClick = { applyTransform(1.25f, Offset.Zero) }) { Text("تكبير +") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onDismiss) { Text("إلغاء") }
-                        TextButton(onClick = {
-                            if (!hasBox) {
-                                onDismiss()
-                            } else {
-                                val cropped = cropToFrame(bitmap, base.first, base.second, scale, offset, boxW, boxH)
-                                onConfirm(cropped)
-                            }
-                        }) { Text("حفظ") }
-                    }
-                }
-            }
-        }
-    }
+    CropStudio(
+        bitmap = bitmap,
+        aspect = aspect,
+        onCancel = onDismiss,
+        onDone = onConfirm,
+    )
 }
