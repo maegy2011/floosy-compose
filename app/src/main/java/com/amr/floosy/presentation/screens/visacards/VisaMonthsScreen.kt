@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -133,6 +134,7 @@ fun VisaMonthsScreen(
     }
 
     var moveTarget by remember(cardId) { mutableStateOf<PendingMove?>(null) }
+    var detailRow by remember(cardId) { mutableStateOf<VisaMonthEngine.VisaMonthRow?>(null) }
 
     val monthIndex = months.indexOf(selectedMonth)
     val canPrev = monthIndex > 0
@@ -317,6 +319,7 @@ fun VisaMonthsScreen(
                                         )
                                     },
                                     onRestoreMonth = { monthVm.clearMonth(cardId, opKey) },
+                                    onShowDetail = { detailRow = row },
                                 )
                             }
                         }
@@ -407,6 +410,64 @@ fun VisaMonthsScreen(
             },
         )
     }
+
+    // ─── نص الرسالة الكامل (نظير OpTableUi.showMsgVisa القديم) ───
+    val detail = detailRow
+    if (detail != null) {
+        val opKey = OpLineEngine.opKey(detail.dateTime, detail.amount, detail.type)
+        val overrideMonth = overrideMap[OpLineEngine.monthId(cardId, opKey)]
+            ?.takeIf { it.isNotBlank() }
+        val originalMonth = OpLineEngine.monthOf(detail.dateTime)
+        val movedFrom = if (overrideMonth != null && overrideMonth != originalMonth) {
+            VisaMonthEngine.monthLabelKey(originalMonth).ifBlank { originalMonth }
+        } else null
+        AlertDialog(
+            onDismissRequest = { detailRow = null },
+            title = { Text("نص الرسالة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("المرسل: ${detail.sender.ifBlank { "—" }}")
+                    Text("الحساب: ${detail.account.ifBlank { "—" }}")
+                    Text("التاريخ: ${detail.dateTime}")
+                    Text("النوع: ${detail.type.ifBlank { "غير محدد" }}")
+                    if (movedFrom != null) Text("منقولة من شهر: $movedFrom")
+                    Text("المبلغ: ${VisaMonthEngine.formatMoney(detail.amount)}")
+                    Spacer(Modifier.height(8.dp))
+                    Text(detail.body, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            moveTarget = PendingMove(
+                                opKey = opKey,
+                                originalMonth = originalMonth,
+                                currentMonth = selectedMonth,
+                                overrideMonth = overrideMonth,
+                            )
+                            detailRow = null
+                        }) { Text("نقل للشهر السابق") }
+                        TextButton(onClick = {
+                            moveTarget = PendingMove(
+                                opKey = opKey,
+                                originalMonth = originalMonth,
+                                currentMonth = selectedMonth,
+                                overrideMonth = overrideMonth,
+                            )
+                            detailRow = null
+                        }) { Text("نقل لشهر آخر") }
+                        if (overrideMonth != null) {
+                            TextButton(onClick = {
+                                monthVm.clearMonth(cardId, opKey)
+                                detailRow = null
+                            }) { Text("إرجاع للشهر الأصلي") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { detailRow = null }) { Text("تمام") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -473,11 +534,12 @@ private fun VisaMonthRowItem(
     onSelected: (Int) -> Unit = {},
     onMoveMonth: () -> Unit = {},
     onRestoreMonth: () -> Unit = {},
+    onShowDetail: () -> Unit = {},
 ) {
     val originalMonth = OpLineEngine.monthOf(row.dateTime)
     val moved = !overrideMonth.isNullOrBlank() && overrideMonth != originalMonth
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onShowDetail),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Row(

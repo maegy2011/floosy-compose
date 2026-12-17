@@ -55,7 +55,13 @@ fun NearMissScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("رسائل محتاجة مراجعة", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        if (nearMisses.isEmpty()) "رسائل محتاجة مراجعة"
+                        else "🔴 رسائل محتاجة مراجعة (${nearMisses.size})",
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")

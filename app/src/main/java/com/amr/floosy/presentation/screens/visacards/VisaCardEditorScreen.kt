@@ -66,11 +66,14 @@ fun VisaCardEditorScreen(
     val vm: VisaCardViewModel = hiltViewModel()
     val selected by vm.selectedCard.collectAsStateWithLifecycle()
 
-    LaunchedEffect(cardId) {
-        if (cardId != null) vm.selectCard(cardId)
+    // مسار التنقل "visa_card_editor/null" يمرّر النص "null" لكارت جديد.
+    val effectiveCardId = cardId?.takeIf { it.isNotBlank() && it != "null" }
+
+    LaunchedEffect(effectiveCardId) {
+        if (effectiveCardId != null) vm.selectCard(effectiveCardId)
     }
 
-    val newId = remember(cardId) { cardId ?: UUID.randomUUID().toString() }
+    val newId = remember(effectiveCardId) { effectiveCardId ?: UUID.randomUUID().toString() }
 
     var name by remember { mutableStateOf("") }
     var accountNo by remember { mutableStateOf("") }
@@ -81,13 +84,15 @@ fun VisaCardEditorScreen(
     var image by remember { mutableStateOf("") }
     var periodStart by remember { mutableStateOf(0L) }
     var periodBalanceText by remember { mutableStateOf("0") }
+    var periodPositive by remember { mutableStateOf(true) }
+    var showClearPeriod by remember { mutableStateOf(false) }
 
     var typeExpanded by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(selected) {
         selected?.let { c ->
-            if (cardId != null) {
+            if (effectiveCardId != null && c.id == effectiveCardId) {
                 name = c.name
                 accountNo = c.accountNo
                 accountType = c.accountType.ifBlank { VISA_ACCOUNT_TYPES[0] }
@@ -96,7 +101,8 @@ fun VisaCardEditorScreen(
                 bankId = c.bankId
                 image = c.image
                 periodStart = c.periodStart
-                periodBalanceText = c.periodBalance.toString()
+                periodPositive = c.periodBalance >= 0.0
+                periodBalanceText = kotlin.math.abs(c.periodBalance).toString()
             }
         }
     }
@@ -115,7 +121,7 @@ fun VisaCardEditorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (cardId == null) "إضافة كارت فيزا" else "تعديل كارت فيزا", fontWeight = FontWeight.Bold) },
+                title = { Text(if (effectiveCardId == null) "إضافة كارت فيزا" else "تعديل كارت فيزا", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
@@ -199,19 +205,45 @@ fun VisaCardEditorScreen(
                 supportingText = { if (balanceError) Text("رقم غير صالح") },
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = periodBalanceText,
-                onValueChange = { periodBalanceText = it },
-                label = { Text("رصيد الفترة") },
-                isError = periodBalanceError,
-                supportingText = { if (periodBalanceError) Text("رقم غير صالح") },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedButton(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("بداية الفترة: ${formatVisaPeriodDate(periodStart)}")
+                OutlinedTextField(
+                    value = periodBalanceText,
+                    onValueChange = { periodBalanceText = it },
+                    label = { Text("رصيد الفترة") },
+                    isError = periodBalanceError,
+                    supportingText = { if (periodBalanceError) Text("رقم غير صالح") },
+                    modifier = Modifier.weight(1f),
+                )
+                // زر الإشارة (+ / -) زي كارت الفاتورة القديم.
+                OutlinedButton(onClick = { periodPositive = !periodPositive }) {
+                    Text(
+                        if (periodPositive) "+" else "−",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = if (periodPositive) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("بداية الفترة: ${formatVisaPeriodDate(periodStart)}")
+                }
+                if (effectiveCardId != null && (periodStart > 0L || (periodBalanceValue ?: 0.0) != 0.0)) {
+                    OutlinedButton(
+                        onClick = { showClearPeriod = true },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("مسح الفوترة") }
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -227,9 +259,13 @@ fun VisaCardEditorScreen(
                             bankId = bankId,
                             image = image,
                             periodStart = periodStart,
-                            periodBalance = periodBalanceValue ?: 0.0,
+                            periodBalance = if (periodPositive) {
+                                kotlin.math.abs(periodBalanceValue ?: 0.0)
+                            } else {
+                                -kotlin.math.abs(periodBalanceValue ?: 0.0)
+                            },
                         )
-                        if (cardId == null) vm.add(card) else vm.update(card)
+                        if (effectiveCardId == null) vm.add(card) else vm.update(card)
                         onBack()
                     },
                     enabled = !nameError && !balanceError && !periodBalanceError,
@@ -240,6 +276,25 @@ fun VisaCardEditorScreen(
                 Text("يرجى تصحيح الأخطاء", color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+
+    if (showClearPeriod) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showClearPeriod = false },
+            title = { Text("مسح الفوترة") },
+            text = { Text("تمسح الفوترة دي؟ هيتصفّر تاريخ بداية الفترة ورصيدها.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    periodStart = 0L
+                    periodBalanceText = "0"
+                    periodPositive = true
+                    showClearPeriod = false
+                }) { Text("امسح", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearPeriod = false }) { Text("لأ") }
+            },
+        )
     }
 
     if (showDatePicker) {

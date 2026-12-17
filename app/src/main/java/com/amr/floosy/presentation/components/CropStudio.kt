@@ -91,8 +91,12 @@ fun CropStudio(
     aspect: Float = 1.586f,
     onCancel: () -> Unit,
     onDone: (Bitmap) -> Unit,
+    circleMask: Boolean = false,
+    onDelete: (() -> Unit)? = null,
+    title: String = "قص الصورة",
 ) {
-    val safeAspect = if (aspect > 0f) aspect else 1f
+    // وضع أيقونة البنك (circleMask) مربع دائمًا ويُقص دائرة شفافة في الناتج.
+    val safeAspect = if (circleMask) 1f else if (aspect > 0f) aspect else 1f
     var working by remember(bitmap) { mutableStateOf(bitmap) }
     var zoom by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -159,11 +163,12 @@ fun CropStudio(
                 aspect = safeAspect,
                 maxWidth = CardImageStore.OUTPUT_MAX_WIDTH,
             )
-            if (tintEnabled) {
+            val tinted = if (tintEnabled) {
                 CropBitmapOps.tintBitmap(cropped, tintColor.toArgb(), tintAlpha)
             } else {
                 cropped
             }
+            if (circleMask) CropBitmapOps.circleMask(tinted) else tinted
         }
     }
 
@@ -187,7 +192,7 @@ fun CropStudio(
                         Text("إلغاء", color = Color.White)
                     }
                     Text(
-                        text = "قص الصورة",
+                        text = title,
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -269,12 +274,24 @@ fun CropStudio(
                                     size = Size(frameW, frameH),
                                 )
                             }
-                            drawRect(
-                                color = Color.White,
-                                topLeft = Offset(frameLeft, frameTop),
-                                size = Size(frameW, frameH),
-                                style = Stroke(width = 2.dp.toPx()),
-                            )
+                            if (circleMask) {
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = frameW / 2f,
+                                    center = Offset(
+                                        frameLeft + frameW / 2f,
+                                        frameTop + frameH / 2f,
+                                    ),
+                                    style = Stroke(width = 2.dp.toPx()),
+                                )
+                            } else {
+                                drawRect(
+                                    color = Color.White,
+                                    topLeft = Offset(frameLeft, frameTop),
+                                    size = Size(frameW, frameH),
+                                    style = Stroke(width = 2.dp.toPx()),
+                                )
+                            }
                         }
                     }
                 }
@@ -307,6 +324,11 @@ fun CropStudio(
                                 text = if (tintEnabled) "🎨 تلوين ✓" else "🎨 تلوين",
                                 color = Color.White,
                             )
+                        }
+                        if (onDelete != null) {
+                            TextButton(onClick = onDelete) {
+                                Text("🗑 حذف", color = Color.White)
+                            }
                         }
                     }
 

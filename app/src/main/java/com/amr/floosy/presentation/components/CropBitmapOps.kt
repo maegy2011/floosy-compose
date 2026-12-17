@@ -123,4 +123,26 @@ object CropBitmapOps {
         Canvas(out).drawRect(0f, 0f, out.width.toFloat(), out.height.toFloat(), paint)
         return out
     }
+
+    /**
+     * قص دائرة مركزية على خلفية شفافة — وضع «أيقونة البنك» القديم (CropSaver mode=1):
+     * القطر = أصغر بُعد، والزوايا خارج الدائرة تبقى شفافة.
+     */
+    fun circleMask(source: Bitmap): Bitmap {
+        val w = source.width.coerceAtLeast(1)
+        val h = source.height.coerceAtLeast(1)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val path = android.graphics.Path()
+        path.addCircle(
+            w / 2f,
+            h / 2f,
+            minOf(w, h) / 2f,
+            android.graphics.Path.Direction.CW,
+        )
+        canvas.clipPath(path)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(source, 0f, 0f, paint)
+        return out
+    }
 }

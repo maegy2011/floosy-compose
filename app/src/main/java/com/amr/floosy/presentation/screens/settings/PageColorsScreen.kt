@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,6 +97,10 @@ fun PageColorsScreen(
 ) {
     val json by viewModel.pageColors.collectAsStateWithLifecycle()
     var showResetDialog by remember { mutableStateOf(false) }
+    // نافذة اللون المخصص (كود سداسي) — نظير showColorPop في SettingsActivity
+    var customPage by remember { mutableStateOf<String?>(null) }
+    var hexInput by remember { mutableStateOf("") }
+    var hexError by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -152,6 +157,11 @@ fun PageColorsScreen(
                             if (isCustom) {
                                 TextButton(onClick = { viewModel.clearPage(page) }) { Text("افتراضي") }
                             }
+                            TextButton(onClick = {
+                                customPage = page
+                                hexInput = currentHex
+                                hexError = null
+                            }) { Text("لون مخصص") }
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(
@@ -204,6 +214,55 @@ fun PageColorsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    customPage?.let { page ->
+        AlertDialog(
+            onDismissRequest = { customPage = null },
+            title = { Text("لون صفحة ${PageColors.label(page)}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(
+                                if (hexInput.matches(Regex("^#[0-9A-Fa-f]{6}$")))
+                                    PageColors.color(hexInput)
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium)
+                    )
+                    OutlinedTextField(
+                        value = hexInput,
+                        onValueChange = {
+                            hexInput = it.trim().uppercase()
+                            hexError = null
+                        },
+                        label = { Text("كود اللون (#RRGGBB)") },
+                        isError = hexError != null,
+                        supportingText = { hexError?.let { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val hex = hexInput.trim().uppercase()
+                    if (!hex.matches(Regex("^#[0-9A-F]{6}$"))) {
+                        hexError = "اكتب اللون بصيغة #RRGGBB"
+                    } else {
+                        viewModel.setPageColor(page, hex)
+                        customPage = null
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { customPage = null }) { Text("إلغاء") }
             },
         )
     }

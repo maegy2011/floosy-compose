@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +59,7 @@ fun CentralCardEditorScreen(
     var name by remember(selectedCard) { mutableStateOf(selectedCard?.name ?: "") }
     var newRuleText by remember { mutableStateOf("") }
     var newRuleKind by remember { mutableStateOf(CentralEngine.KIND_DEDUCT) }
+    var pendingRuleDelete by remember { mutableStateOf<CentralRule?>(null) }
 
     Scaffold(topBar = { TopAppBar(title = { Text(if (cardId == null) "إضافة كارت مركزي" else "تعديل كارت مركزي") }) }) { padding ->
         Column(
@@ -101,7 +104,7 @@ fun CentralCardEditorScreen(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${rule.text} (${rule.kind})", modifier = Modifier.weight(1f))
-                            IconButton(onClick = { viewModel.deleteRule(rule.id) }) {
+                            IconButton(onClick = { pendingRuleDelete = rule }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "حذف")
                             }
                         }
@@ -112,5 +115,23 @@ fun CentralCardEditorScreen(
             Spacer(Modifier.height(8.dp))
             Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("رجوع") }
         }
+    }
+
+    // تأكيد حذف القاعدة (نظير «تمسح الرسالة دي؟» في RulesCardUi)
+    pendingRuleDelete?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { pendingRuleDelete = null },
+            title = { Text("حذف القاعدة") },
+            text = { Text("تمسح الرسالة دي؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteRule(rule.id)
+                    pendingRuleDelete = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRuleDelete = null }) { Text("لأ") }
+            },
+        )
     }
 }

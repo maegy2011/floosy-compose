@@ -272,7 +272,7 @@ fun BalanceAlertsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val amount = amountText.trim()
+                        val amount = FloosyFormat.latinDigits(amountText.trim())
                             .replace(",", "")
                             .toDoubleOrNull()
                         if (bank.isBlank()) {

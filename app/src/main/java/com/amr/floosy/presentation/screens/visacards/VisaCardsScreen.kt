@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,15 +30,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.model.VisaCard
 import com.amr.floosy.presentation.components.CardImage
 import com.amr.floosy.presentation.viewmodel.VisaCardViewModel
 
@@ -51,6 +57,7 @@ fun VisaCardsScreen(
 ) {
     val vm: VisaCardViewModel = hiltViewModel()
     val cards by vm.cards.collectAsStateWithLifecycle()
+    var pendingDelete by remember { mutableStateOf<VisaCard?>(null) }
 
     Scaffold(
         topBar = {
@@ -107,7 +114,7 @@ fun VisaCardsScreen(
                                 IconButton(onClick = { onEdit(card.id) }) {
                                     Icon(Icons.Filled.Edit, contentDescription = "تعديل")
                                 }
-                                IconButton(onClick = { vm.delete(card) }) {
+                                IconButton(onClick = { pendingDelete = card }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
                                 }
                                 IconButton(onClick = { onMonths(card.id) }) {
@@ -119,5 +126,27 @@ fun VisaCardsScreen(
                 }
             }
         }
+    }
+
+    val toDelete = pendingDelete
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("حذف كارت الفيزا") },
+            text = {
+                Text(
+                    "تمسح ${toDelete.name.ifBlank { "الكارت ده" }} ببياناته وكشوفه؟"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.delete(toDelete)
+                    pendingDelete = null
+                }) { Text("امسح", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("لأ") }
+            },
+        )
     }
 }

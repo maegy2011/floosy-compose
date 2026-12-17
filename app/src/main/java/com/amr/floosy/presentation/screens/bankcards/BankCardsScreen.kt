@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,11 +34,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
@@ -50,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.presentation.components.CardImage
 import com.amr.floosy.presentation.components.CardImageStore
 import com.amr.floosy.presentation.viewmodel.BankCardViewModel
+import com.amr.floosy.domain.model.BankCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,6 +66,7 @@ fun BankCardsScreen(
     val vm: BankCardViewModel = hiltViewModel()
     val cards by vm.cards.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingDelete by remember { mutableStateOf<BankCard?>(null) }
 
     Scaffold(
         topBar = {
@@ -97,8 +103,9 @@ fun BankCardsScreen(
                 val dismissState = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
                         if (value == SwipeToDismissBoxValue.EndToStart) {
-                            vm.delete(card)
-                            true
+                            // الحذف بطلب تأكيد زي الكارت القديم بدل المسح الفوري.
+                            pendingDelete = card
+                            false
                         } else false
                     },
                 )
@@ -141,5 +148,27 @@ fun BankCardsScreen(
                 }
             }
         }
+    }
+
+    val toDelete = pendingDelete
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("حذف الكارت") },
+            text = {
+                Text(
+                    "تمسح ${toDelete.name.ifBlank { "الكارت ده" }} ببياناته وحركاته؟"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.delete(toDelete)
+                    pendingDelete = null
+                }) { Text("امسح", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("لأ") }
+            },
+        )
     }
 }

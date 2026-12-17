@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,12 +34,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -48,6 +51,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.data.backup.BackupScope
 import com.amr.floosy.presentation.viewmodel.BackupViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,6 +65,8 @@ fun BackupScreen(onBack: () -> Unit) {
     var includeImages by remember { mutableStateOf(true) }
     var includeSms by remember { mutableStateOf(false) }
     var scope by remember { mutableStateOf(BackupScope.ALL) }
+    var viewedSummary by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     // اختيار مكان حفظ النسخة (SAF) — الاسم المقترح: floosy-backup-<timestamp>.json
     val exportLauncher = rememberLauncherForActivityResult(
@@ -74,6 +80,20 @@ fun BackupScreen(onBack: () -> Unit) {
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) viewModel.importFrom(uri, scope)
+    }
+
+    // استعراض محتوى ملف نسخة دون استيراده (نظير زر «استعراض» في الشاشة القديمة)
+    val viewLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                viewModel.readSummary(uri).fold(
+                    { summary -> viewedSummary = summary.describe() },
+                    { e -> viewedSummary = "تعذر القراءة: ${e.message ?: "خطأ غير معروف"}" }
+                )
+            }
+        }
     }
 
     LaunchedEffect(state.message) {
@@ -198,6 +218,14 @@ fun BackupScreen(onBack: () -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Text("استيراد من ملف")
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { viewLauncher.launch(arrayOf("application/json")) },
+                        enabled = !state.busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("استعراض محتوى ملف نسخة")
+                    }
                     if (state.busy) {
                         Spacer(Modifier.height(12.dp))
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -232,5 +260,16 @@ fun BackupScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    viewedSummary?.let { content ->
+        AlertDialog(
+            onDismissRequest = { viewedSummary = null },
+            title = { Text("محتوى الباك اب") },
+            text = { Text(content) },
+            confirmButton = {
+                TextButton(onClick = { viewedSummary = null }) { Text("تمام") }
+            },
+        )
     }
 }

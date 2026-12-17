@@ -10,13 +10,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.engine.BankAhliEngine
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.BankMovement
 import com.amr.floosy.domain.model.SmsRule
@@ -88,6 +93,10 @@ fun BankAhliScreen(
     val rules by vm.rules.collectAsStateWithLifecycle()
     val transferFees by vm.transferFees.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
+    val totals by vm.totalsByCard.collectAsStateWithLifecycle()
+    val gaps by vm.gapsByCard.collectAsStateWithLifecycle()
+    val loading by vm.opsLoading.collectAsStateWithLifecycle()
+    val loadError by vm.opsError.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { vm.reloadNow() }
 
@@ -108,6 +117,12 @@ fun BankAhliScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                    }
+                },
+                // زر الإعدادات ⋮ — يفتح إعدادات صفحة الأهلي (نظير BankHeaderUi.showDots)
+                actions = {
+                    IconButton(onClick = { onNavigate("page_settings/ahli") }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "إعدادات البنك")
                     }
                 },
             )
@@ -131,6 +146,35 @@ fun BankAhliScreen(
                     onRefresh = { vm.refresh() },
                 )
             }
+            // ─── حالات التحميل والخطأ العامة (نظير UiState.loading / UiState.error) ───
+            if (loading) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("جاري تحميل الرسايل...", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (!loadError.isNullOrBlank()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "تعذر تحميل البيانات: ${loadError.orEmpty()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { vm.reloadNow() }) { Text("حاول مرة تانية") }
+                    }
+                }
+            }
             item {
                 CardGalleryStrip(
                     items = cards.map { c ->
@@ -150,7 +194,15 @@ fun BankAhliScreen(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("لا توجد كروت بنك", style = MaterialTheme.typography.bodyLarge)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("لا توجد كروت بنك", style = MaterialTheme.typography.bodyLarge)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "ضيف كارت من الإعدادات عشان تبدأ",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -161,6 +213,8 @@ fun BankAhliScreen(
                 AhliCard(
                     card = card,
                     summary = summaries[card.id] ?: MovementSummary(),
+                    currentBalance = totals[card.id] ?: card.balance,
+                    gaps = gaps[card.id].orEmpty(),
                     adminFeeAmount = adminFees[card.id]?.amount ?: 0.0,
                     adminFeeMode = adminFees[card.id]?.mode ?: 0,
                     cardRules = rules[card.id].orEmpty(),
@@ -185,6 +239,8 @@ fun BankAhliScreen(
 private fun AhliCard(
     card: BankCard,
     summary: MovementSummary,
+    currentBalance: Double,
+    gaps: String,
     adminFeeAmount: Double,
     adminFeeMode: Int,
     cardRules: List<SmsRule>,
@@ -220,6 +276,15 @@ private fun AhliCard(
                 }
                 TextButton(onClick = onOpenCard) { Text("التفاصيل") }
             }
+            // ─── رسالة الشهور الناقصة من جدول المرتب (cd.gaps القديمة) ───
+            if (gaps.isNotBlank()) {
+                Text(
+                    gaps,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                )
+            }
             Spacer(Modifier.height(8.dp))
             if (card.image.isNotBlank()) {
                 CardImage(
@@ -232,7 +297,7 @@ private fun AhliCard(
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            BalanceBox(label = "الرصيد الحالي", value = card.balance)
+            BalanceBox(label = "الرصيد الحالي", value = currentBalance)
             InfoRow(label = "رصيد الفترة", value = "${card.periodBalance}")
             InfoRow(label = "بداية الفترة", value = formatAhliDate(card.periodStart))
             InfoRow(label = "نوع الحساب", value = card.accountType)
@@ -272,7 +337,10 @@ private fun AhliCard(
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
-                BankAhliOpsSection(cardId = card.id)
+                BankAhliOpsSection(
+                    cardId = card.id,
+                    prepaid = BankAhliEngine.isPrepaid(card.accountType),
+                )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))

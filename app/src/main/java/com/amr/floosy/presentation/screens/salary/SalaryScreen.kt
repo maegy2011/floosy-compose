@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.domain.engine.InstallmentEngine
+import com.amr.floosy.domain.model.SalaryNote
 import com.amr.floosy.domain.model.SalaryPost
 import com.amr.floosy.presentation.viewmodel.SalaryMonth
 import com.amr.floosy.presentation.viewmodel.SalaryViewModel
@@ -73,6 +76,10 @@ fun SalaryScreen(
     var editing by remember { mutableStateOf<SalaryPost?>(null) }
     var pendingDelete by remember { mutableStateOf<SalaryPost?>(null) }
     var confirmDeleteMonth by remember { mutableStateOf(false) }
+    var showBatchEdit by remember { mutableStateOf(false) }
+    var batchAmounts by remember { mutableStateOf(List(12) { "" }) }
+    var batchDates by remember { mutableStateOf(List(12) { "" }) }
+    var batchError by remember { mutableStateOf("") }
 
     val monthPosts = remember(posts, year, month) {
         posts.filter { belongsToMonth(it, year, month) }
@@ -84,7 +91,15 @@ fun SalaryScreen(
     val monthNote = remember(notes, noteKey) {
         notes.firstOrNull { it.key == noteKey }?.note.orEmpty()
     }
-
+    // ملخص السنة + الشهور المعلّقة (تاريخ موجود بمبلغ صفر) — نفس SalaryCardUi.summary القديم.
+    val yearPosts = remember(posts, year) { posts.filter { belongsToYear(it, year) } }
+    val yearTotal = remember(yearPosts) { yearPosts.sumOf { kotlin.math.abs(it.amount) } }
+    val yearPending = remember(yearPosts) {
+        (0..11).count { m ->
+            val p = yearPosts.firstOrNull { belongsToMonth(it, year, m) }
+            p != null && p.amount == 0.0
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -128,6 +143,89 @@ fun SalaryScreen(
                         } else {
                             month += 1
                         }
+                    }
+                )
+            }
+            // ─── ملخص السنة (نظير SalaryCardUi.summary + yearPill القديم) ───
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { year -= 1 }) { Text("السنة السابقة") }
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "سنة $year",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = { year += 1 },
+                                enabled = year < InstallmentEngine.nowYear() + 1
+                            ) { Text("السنة التالية") }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("إجمالي السنة", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    formatMoney(yearTotal),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (yearPending > 0) {
+                                Text(
+                                    "$yearPending شهر معلّق",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            // ─── جدول الـ12 شهر (نظير SalaryTableUi + SalaryTableBar القديم) ───
+            item {
+                SalaryYearTable(
+                    year = year,
+                    posts = posts,
+                    notes = notes,
+                    onEditMonth = { m, existing ->
+                        month = m
+                        editing = existing
+                        showDialog = true
+                    },
+                    onNote = { m ->
+                        month = m
+                        showNoteDialog = true
+                    },
+                    onDelete = { post -> pendingDelete = post },
+                    onEditAll = {
+                        val amts = MutableList(12) { "" }
+                        val dts = MutableList(12) { "" }
+                        for (i in 0..11) {
+                            val p = posts.firstOrNull { belongsToMonth(it, year, i) }
+                            if (p != null) {
+                                amts[i] = p.amount.toString()
+                                dts[i] = p.dateTime
+                            }
+                        }
+                        batchAmounts = amts
+                        batchDates = dts
+                        batchError = ""
+                        showBatchEdit = true
                     }
                 )
             }
@@ -288,6 +386,210 @@ fun SalaryScreen(
                 TextButton(onClick = { confirmDeleteMonth = false }) { Text("إلغاء") }
             }
         )
+    }
+
+    // ─── تعديل جدول السنة كله دفعة واحدة (نظير وضع التعديل + الحفظ الجماعي القديم) ───
+    if (showBatchEdit) {
+        AlertDialog(
+            onDismissRequest = { showBatchEdit = false },
+            title = { Text("تعديل جدول سنة $year") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (batchError.isNotBlank()) {
+                        Text(
+                            batchError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Text(
+                        "اترك الخانتين فاضيتين لمسح الشهر",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    for (i in 0..11) {
+                        Text(
+                            InstallmentEngine.monthLabel(i),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = batchDates[i],
+                                onValueChange = { v ->
+                                    batchDates = batchDates.toMutableList().also { it[i] = v }
+                                },
+                                label = { Text("التاريخ") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = batchAmounts[i],
+                                onValueChange = { v ->
+                                    batchAmounts = batchAmounts.toMutableList().also { it[i] = v }
+                                },
+                                label = { Text("المرتب") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val existingList = List(12) { i ->
+                        posts.firstOrNull { belongsToMonth(it, year, i) }
+                    }
+                    val targetList = MutableList<SalaryPost?>(12) { null }
+                    var bad = false
+                    for (i in 0..11) {
+                        val ex = existingList[i]
+                        val dt = batchDates[i].trim()
+                        val am = batchAmounts[i].trim()
+                        if (dt.isEmpty() && am.isEmpty()) {
+                            targetList[i] = null
+                            continue
+                        }
+                        val value = if (am.isEmpty()) null else am.toDoubleOrNull()
+                        if (dt.isEmpty() || value == null) {
+                            bad = true
+                            break
+                        }
+                        val normalized = normalizeSalaryDate(dt)
+                        if (InstallmentEngine.parseDate(normalized) <= 0L) {
+                            bad = true
+                            break
+                        }
+                        targetList[i] = if (ex != null) {
+                            ex.copy(amount = value, dateTime = normalized)
+                        } else {
+                            SalaryPost(amount = value, dateTime = normalized)
+                        }
+                    }
+                    if (bad) {
+                        batchError = "راجع التاريخ (yyyy-MM-dd HH:mm) والمبلغ"
+                    } else {
+                        for (i in 0..11) {
+                            val ex = existingList[i]
+                            val target = targetList[i]
+                            if (ex != null && target == null) {
+                                viewModel.deleteById(ex.id)
+                            } else if (target != null) {
+                                viewModel.addOrUpdate(target)
+                            }
+                        }
+                        batchError = ""
+                        showBatchEdit = false
+                    }
+                }) { Text("حفظ الكل") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchEdit = false }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+/**
+ * جدول الـ12 شهر للسنة: الشهر والتاريخ والمرتب وملاحظة وحذف.
+ * الضغط على الصف يفتح تعديل الشهر، وزر التعديل يفتح تعديل الجدول كله دفعة واحدة.
+ */
+@Composable
+private fun SalaryYearTable(
+    year: Int,
+    posts: List<SalaryPost>,
+    notes: List<SalaryNote>,
+    onEditMonth: (Int, SalaryPost?) -> Unit,
+    onNote: (Int) -> Unit,
+    onDelete: (SalaryPost) -> Unit,
+    onEditAll: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "جدول سنة $year",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onEditAll) { Text("تعديل الجدول") }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text("الشهر", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(0.9f))
+                Text("التاريخ", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.4f))
+                Text("المرتب", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(0.9f))
+                Text("ملاحظة", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(0.6f))
+                Text("حذف", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(0.6f))
+            }
+            for (i in 0..11) {
+                val post = posts.firstOrNull { belongsToMonth(it, year, i) }
+                val hasNote = notes.firstOrNull { it.key == monthNoteKey(year, i) }
+                    ?.note?.isNotBlank() == true
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onEditMonth(i, post) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        InstallmentEngine.monthLabel(i),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    Text(
+                        post?.dateTime?.take(16)?.ifBlank { "—" } ?: "—",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1.4f)
+                    )
+                    Text(
+                        if (post == null || post.amount == 0.0) "—" else formatMoney(post.amount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (post == null || post.amount == 0.0) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    IconButton(
+                        onClick = { onNote(i) },
+                        modifier = Modifier.weight(0.6f)
+                    ) {
+                        Icon(
+                            if (hasNote) Icons.Filled.Edit else Icons.Filled.Add,
+                            contentDescription = "ملاحظة شهر ${InstallmentEngine.monthLabel(i)}",
+                            tint = if (hasNote) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { if (post != null) onDelete(post) },
+                        enabled = post != null,
+                        modifier = Modifier.weight(0.6f)
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "حذف مرتب شهر ${InstallmentEngine.monthLabel(i)}",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -469,6 +771,20 @@ private fun belongsToMonth(post: SalaryPost, year: Int, month: Int): Boolean {
     val cal = Calendar.getInstance()
     cal.timeInMillis = t
     return cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == month
+}
+
+private fun belongsToYear(post: SalaryPost, year: Int): Boolean {
+    val t = InstallmentEngine.parseDate(post.dateTime)
+    if (t <= 0L) return false
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = t
+    return cal.get(Calendar.YEAR) == year
+}
+
+/** تاريخ بدون ساعة يكمّل 12:00 زي DateTimeUi.flat القديم. */
+private fun normalizeSalaryDate(raw: String): String {
+    val v = raw.trim()
+    return if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(v)) "$v 12:00" else v
 }
 
 private fun defaultDateTime(year: Int, month: Int): String {

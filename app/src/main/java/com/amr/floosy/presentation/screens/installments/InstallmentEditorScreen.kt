@@ -292,7 +292,8 @@ private fun validate(
 ): String? {
     if (cardId.isBlank()) return "اختر كارت أولاً"
     val amountValue = amount.trim().toDoubleOrNull()
-    if (amountValue == null || amountValue <= 0.0) return "أدخل مبلغ صحيح أكبر من صفر"
+    // القديم (InstallmentFormKit.read) كان بيقبل الصفر عمدًا عشان السطر يظهر في الكشف.
+    if (amountValue == null || amountValue < 0.0) return "أدخل مبلغ صحيح"
     val countValue = count.trim().toIntOrNull()
     if (countValue == null || countValue < 1) return "عدد الأقساط لازم 1 على الأقل"
     if (dueMode == "ثابت") {

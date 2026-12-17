@@ -160,6 +160,31 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
                 }
             }
 
+            // ─── سنترال بنك ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        "سنترال بنك",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "كشف التحويلات",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onNavigate("central") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("سنترال بنك — كشف التحويلات") }
+                }
+            }
+
             // ─── النسخ الاحتياطي ───
             Card(
                 modifier = Modifier.fillMaxWidth(),

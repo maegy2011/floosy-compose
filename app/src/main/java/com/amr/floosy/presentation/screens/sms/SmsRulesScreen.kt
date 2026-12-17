@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.model.SmsRule
 import com.amr.floosy.presentation.viewmodel.SmsRulesViewModel
 
 /** شاشة قواعد رسايل بطاقة: عرض + إضافة (خصم/إضافة) + حذف. */
@@ -56,6 +58,8 @@ fun SmsRulesScreen(
     val rules by viewModel.rules.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
+    var editRule by remember { mutableStateOf<SmsRule?>(null) }
 
     LaunchedEffect(cardId) {
         viewModel.selectCard(cardId)
@@ -73,7 +77,10 @@ fun SmsRulesScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAdd = true }) {
+            FloatingActionButton(onClick = {
+                viewModel.resetPreview()
+                showAdd = true
+            }) {
                 Icon(Icons.Filled.Add, contentDescription = "إضافة قاعدة")
             }
         },
@@ -114,11 +121,18 @@ fun SmsRulesScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { viewModel.delete(rule.id) }) {
+                        IconButton(onClick = { confirmDeleteId = rule.id }) {
                             Icon(
                                 Icons.Filled.Delete,
                                 contentDescription = "حذف",
                                 tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        IconButton(onClick = { editRule = rule }) {
+                            Icon(
+                                Icons.Filled.Edit,
+                                contentDescription = "تعديل القاعدة",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -193,8 +207,9 @@ fun SmsRulesScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = text.isNotBlank() && preview.text == text.trim(),
                     onClick = {
-                        if (text.isNotBlank()) {
+                        if (text.isNotBlank() && preview.text == text.trim()) {
                             viewModel.add(text, kind)
                             showAdd = false
                             viewModel.resetPreview()
@@ -207,6 +222,106 @@ fun SmsRulesScreen(
                     showAdd = false
                     viewModel.resetPreview()
                 }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    // ─── تعديل قاعدة (نظير RulesCardEdit.pop): معاينة إلزامية قبل الحفظ ───
+    editRule?.let { rule ->
+        var eText by remember(rule.id) { mutableStateOf(rule.text) }
+        var eKind by remember(rule.id) { mutableStateOf(rule.kind.ifBlank { "خصم" }) }
+        var ePreviewText by remember(rule.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(eText) { viewModel.preview(eText) }
+        LaunchedEffect(preview.text) {
+            if (preview.text == eText.trim() && eText.isNotBlank()) ePreviewText = eText.trim()
+        }
+        AlertDialog(
+            onDismissRequest = {
+                editRule = null
+                viewModel.resetPreview()
+            },
+            title = { Text("تعديل الرسالة") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = eText,
+                        onValueChange = { eText = it },
+                        label = { Text("نص الرسالة أو القالب (# بين الأجزاء)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (eText.isBlank()) "اكتب نص الرسالة لمعاينة المطابقة"
+                        else if (ePreviewText != eText.trim()) "جاري المعاينة..."
+                        else "${preview.matched} رسالة مطابقة" +
+                            (if (preview.near > 0) " · ${preview.near} قريبة غير مطابقة" else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (eText.isNotBlank() && ePreviewText == eText.trim() && preview.matched == 0)
+                            MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.selectable(
+                                selected = eKind == "خصم",
+                                onClick = { eKind = "خصم" },
+                                role = Role.RadioButton,
+                            ),
+                        ) {
+                            RadioButton(selected = eKind == "خصم", onClick = null)
+                            Text("خصم")
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.selectable(
+                                selected = eKind == "إضافة",
+                                onClick = { eKind = "إضافة" },
+                                role = Role.RadioButton,
+                            ),
+                        ) {
+                            RadioButton(selected = eKind == "إضافة", onClick = null)
+                            Text("إضافة")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = eText.isNotBlank() && ePreviewText == eText.trim(),
+                    onClick = {
+                        if (eText.isNotBlank() && ePreviewText == eText.trim()) {
+                            viewModel.update(rule.copy(text = eText.trim(), kind = eKind))
+                            editRule = null
+                            viewModel.resetPreview()
+                        }
+                    }
+                ) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    editRule = null
+                    viewModel.resetPreview()
+                }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    // ─── تأكيد مسح القاعدة ───
+    confirmDeleteId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteId = null },
+            title = { Text("حذف القاعدة") },
+            text = { Text("تمسح الرسالة دي؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.delete(id)
+                    confirmDeleteId = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteId = null }) { Text("لأ") }
             },
         )
     }

@@ -1,9 +1,15 @@
 package com.amr.floosy.presentation.screens.home
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +43,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -49,6 +56,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,9 +66,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,8 +94,10 @@ import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.BadgeViewModel
 import com.amr.floosy.presentation.viewmodel.HomeViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,9 +118,17 @@ fun HomeScreen(
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val appVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "2.0.0"
+    }
 
     var heroIndex by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     var newType by remember { mutableIntStateOf(HomeViewModel.TYPE_BANK) }
     var newIcon by remember { mutableStateOf("") }
@@ -113,6 +139,25 @@ fun HomeScreen(
     var editTitle by remember { mutableStateOf("") }
     var editIcon by remember { mutableStateOf("") }
     var deleteCandidate by remember { mutableStateOf<HomeTile?>(null) }
+    // قائمة الضغط المطول (TileDrag) ووضع «اختر ثم اختر» للتبديل (TileMove).
+    var longPressTile by remember { mutableStateOf<HomeTile?>(null) }
+    var movingTile by remember { mutableStateOf<HomeTile?>(null) }
+    var sectionY by remember { mutableFloatStateOf(0f) }
+    val badgeScale = remember { Animatable(1f) }
+
+    // نبضة واحدة عند ظهور شارة الريكوست (نظير UiAnim.pulse القديمة).
+    LaunchedEffect(badge) {
+        if (badge > 0) {
+            badgeScale.snapTo(0.55f)
+            badgeScale.animateTo(
+                1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+            )
+        }
+    }
+
+    // زر الرجوع يلغي وضع التحريك بدل الخروج (نظير TileMove.cancel).
+    BackHandler(enabled = movingTile != null) { movingTile = null }
 
     val heroCards = remember(bankCards, visaCards) { buildHeroCards(bankCards, visaCards) }
     val safeIndex = if (heroCards.isEmpty()) 0 else heroIndex.coerceIn(0, heroCards.lastIndex)
@@ -142,9 +187,9 @@ fun HomeScreen(
                     }
                     IconButton(onClick = {
                         scope.launch {
-                            scrollState.animateScrollTo(
-                                minOf(scrollState.maxValue, scrollState.value + 420)
-                            )
+                            val target = sectionY.toInt()
+                                .coerceIn(0, scrollState.maxValue)
+                            scrollState.animateScrollTo(target)
                         }
                     }) {
                         Icon(Icons.Filled.GridView, contentDescription = "الأقسام")
@@ -249,6 +294,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { sectionY = it.positionInParent().y }
                     .padding(top = 24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -272,6 +318,14 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (movingTile != null) {
+                Text(
+                    "اختر البلاطة اللي عايز تبدّلها مع «${movingTile?.title.orEmpty()}» — اضغط عليها تاني للإلغاء.",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -309,8 +363,46 @@ fun HomeScreen(
                                             HomeTileCard(
                                                 tile = tile,
                                                 modifier = Modifier.fillMaxWidth(),
+                                                highlighted = movingTile?.id == tile.id,
+                                                onLongClick = {
+                                                    if (!editMode) {
+                                                        haptic.performHapticFeedback(
+                                                            HapticFeedbackType.LongPress
+                                                        )
+                                                        longPressTile = tile
+                                                    }
+                                                },
                                                 onClick = {
-                                                    if (editMode) {
+                                                    val moving = movingTile
+                                                    if (moving != null && !editMode) {
+                                                        // وضع الاختيار للتبديل: الضغط على نفس
+                                                        // البلاطة يلغي، وعلى بلاطة أخرى يبدّل.
+                                                        movingTile = null
+                                                        if (moving.id != tile.id) {
+                                                            val fromIdx = tiles.indexOfFirst {
+                                                                it.id == moving.id
+                                                            }
+                                                            val toIdx = tiles.indexOfFirst {
+                                                                it.id == tile.id
+                                                            }
+                                                            if (fromIdx >= 0 && toIdx >= 0 &&
+                                                                fromIdx != toIdx
+                                                            ) {
+                                                                val delta =
+                                                                    if (toIdx > fromIdx) 1 else -1
+                                                                val steps = abs(toIdx - fromIdx)
+                                                                scope.launch {
+                                                                    // التبديل خطوة-خطوة بتبديل
+                                                                    // الجارة عبر HomeViewModel.move
+                                                                    // (لا يوجد دالة swap في الـVM).
+                                                                    repeat(steps) {
+                                                                        viewModel.move(moving, delta)
+                                                                        delay(140)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else if (editMode) {
                                                         editingTile = tile
                                                         editTitle = tile.title
                                                         editIcon = tile.iconPath
@@ -332,6 +424,15 @@ fun HomeScreen(
                                                         .align(Alignment.TopEnd)
                                                         .padding(4.dp)
                                                         .size(20.dp)
+                                                        .graphicsLayer {
+                                                            scaleX = badgeScale.value
+                                                            scaleY = badgeScale.value
+                                                        }
+                                                        .semantics {
+                                                            contentDescription =
+                                                                "رسائل جديدة " +
+                                                                    (if (badge > 99) "99+" else badge.toString())
+                                                        }
                                                         .clip(CircleShape)
                                                         .background(MaterialTheme.colorScheme.error),
                                                     contentAlignment = Alignment.Center
@@ -420,7 +521,7 @@ fun HomeScreen(
 
             // زر إضافة خدمة
             OutlinedButton(
-                onClick = { showAddDialog = true },
+                onClick = { showAddSheet = true },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
@@ -432,7 +533,7 @@ fun HomeScreen(
             }
 
             Text(
-                "AmrAdel@2026 · V2.0.0",
+                "AmrAdel@2026 · V$appVersion",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 24.dp, bottom = 16.dp),
@@ -441,6 +542,111 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    // قائمة فئات الإضافة في Bottom Sheet (نظير AddServiceSheet القديمة):
+    // البنوك مفعّلة، والبقية تظهر بشارة «قريبًا» بلا مستمع.
+    if (showAddSheet) {
+        ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "إضافة خدمة",
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                AddServiceRow(
+                    iconRes = R.drawable.ic_new_card,
+                    fallbackEmoji = "🏦",
+                    label = "بنوك",
+                    usable = true,
+                    onClick = {
+                        showAddSheet = false
+                        newType = HomeViewModel.TYPE_BANK
+                        showAddDialog = true
+                    }
+                )
+                AddServiceRow(
+                    iconRes = R.drawable.ic_new_we,
+                    fallbackEmoji = "📱",
+                    label = "محمول وإنترنت",
+                    usable = false,
+                    onClick = {}
+                )
+                AddServiceRow(
+                    iconRes = 0,
+                    fallbackEmoji = "💧",
+                    label = "شركات ميا",
+                    usable = false,
+                    onClick = {}
+                )
+                AddServiceRow(
+                    iconRes = 0,
+                    fallbackEmoji = "🔥",
+                    label = "شركات غاز",
+                    usable = false,
+                    onClick = {}
+                )
+                AddServiceRow(
+                    iconRes = R.drawable.ic_new_add,
+                    fallbackEmoji = "➕",
+                    label = "أخرى",
+                    usable = false,
+                    onClick = {}
+                )
+            }
+        }
+    }
+
+    // قائمة الضغط المطول على البلاطة (نظير TileDrag): تحريك أو حذف.
+    val pressed = longPressTile
+    if (pressed != null) {
+        AlertDialog(
+            onDismissRequest = { longPressTile = null },
+            title = { Text(pressed.title) },
+            text = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            longPressTile = null
+                            movingTile = pressed
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "دوس على البلاطة اللي عايز تبدلها"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("تحريك") }
+                    TextButton(
+                        onClick = {
+                            longPressTile = null
+                            // الحذف من هنا للبنوك فقط (نظير TileDelete.run).
+                            if (pressed.type == HomeViewModel.TYPE_BANK) {
+                                deleteCandidate = pressed
+                            } else {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "العنصر ده مش قابل للحذف من هنا"
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("حذف") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { longPressTile = null }) { Text("إلغاء") }
+            }
+        )
     }
 
     if (showAddDialog) {
@@ -550,7 +756,15 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
             title = { Text("حذف الخدمة") },
-            text = { Text("هتحذف «${deleting.title}» نهائيًا. متأكد؟") },
+            text = {
+                Text(
+                    if (deleting.type == HomeViewModel.TYPE_BANK) {
+                        "هتحذف البنك «${deleting.title}» وكل بياناته نهائيًا. متأكد؟"
+                    } else {
+                        "هتحذف «${deleting.title}» نهائيًا. متأكد؟"
+                    }
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.delete(deleting)
@@ -617,10 +831,13 @@ private fun HeroCardFace(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeTileCard(
     tile: HomeTile,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val container = when (tile.type) {
@@ -634,7 +851,22 @@ private fun HomeTileCard(
             .height(88.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(container)
-            .clickable(onClick = onClick)
+            .then(
+                if (highlighted) {
+                    Modifier.border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = "خيارات"
+            )
             .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -672,6 +904,57 @@ private fun HomeTileCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+/** صف فئة في شيت الإضافة؛ غير المفعّل يظهر بشارة «قريبًا» فقط (نظير AddServiceSheet.row). */
+@Composable
+private fun AddServiceRow(
+    iconRes: Int,
+    fallbackEmoji: String,
+    label: String,
+    usable: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = usable, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (iconRes != 0) {
+            Image(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
+            )
+        } else {
+            Text(text = fallbackEmoji, style = MaterialTheme.typography.titleMedium)
+        }
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (usable) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (!usable) {
+            Text(
+                text = "قريبًا",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -805,12 +1088,21 @@ private fun routeForTile(tile: HomeTile): String? = when (tile.id) {
     "fix_alahli" -> "bank_ahli"
     "fix_central" -> "central"
     "fix_request" -> "requests"
-    "fix_we", "fix_etisalat", "fix_vodafone" -> null
+    // شاشة الأيقونة لكل مزوّد اتصالات (نظير IconPageActivity القديمة).
+    "fix_we" -> "icon_page/ic_new_we"
+    "fix_etisalat" -> "icon_page/ic_new_etisalat"
+    "fix_vodafone" -> "icon_page/ic_new_vodafone"
     else -> when (tile.type) {
         HomeViewModel.TYPE_REQUEST -> "requests"
         // بنك مخصص بمعرّف مرجعي يفتح شاشة قالب البنك؛ البلاطة القديمة بلا مرجع تظل على الكروت.
         HomeViewModel.TYPE_BANK ->
             if (tile.refId.isNotBlank()) "bank_template/${tile.refId}" else "bank_cards"
+        HomeViewModel.TYPE_PHONE ->
+            if (TileIcons.resFor(tile.iconPath) != 0) {
+                "icon_page/${tile.iconPath.trim()}"
+            } else {
+                "icon_page/ic_new_we"
+            }
         else -> null
     }
 }

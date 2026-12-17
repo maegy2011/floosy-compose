@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,9 +54,11 @@ import com.amr.floosy.domain.repository.HomeTileRepository
 import com.amr.floosy.domain.repository.SmsRuleRepository
 import com.amr.floosy.domain.repository.TransferFeeRepository
 import com.amr.floosy.presentation.components.AdminFeeSection
+import com.amr.floosy.presentation.components.BalanceBox
 import com.amr.floosy.presentation.components.CardGalleryItem
 import com.amr.floosy.presentation.components.CardGalleryStrip
 import com.amr.floosy.presentation.components.CardImage
+import com.amr.floosy.presentation.components.RefreshRow
 import com.amr.floosy.presentation.components.TransferFeeSection
 import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageBackground
@@ -247,6 +250,12 @@ fun BankTemplateScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
                     }
                 },
+                // زر الإعدادات ⋮ — يفتح إعدادات صفحة البنك المضافة (نظير BankHeaderUi.showDots)
+                actions = {
+                    IconButton(onClick = { onNavigate("page_settings/$bankId") }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "إعدادات البنك")
+                    }
+                },
             )
         },
     ) { padding ->
@@ -260,6 +269,13 @@ fun BankTemplateScreen(
                     "الكروت والمصاريف",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                )
+            }
+            // صف التحديث كما في قالب بنك الأهلي (RefreshRowUi.row("ahli_" + bankKey()))
+            item {
+                RefreshRow(
+                    key = "ahli_$bankId",
+                    onRefresh = { vm.reloadNow() },
                 )
             }
             item {
@@ -281,7 +297,15 @@ fun BankTemplateScreen(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("لا توجد كروت لهذا البنك", style = MaterialTheme.typography.bodyLarge)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("لا توجد كروت لهذا البنك", style = MaterialTheme.typography.bodyLarge)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "ضيف كارت من الإعدادات عشان تبدأ",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -363,7 +387,7 @@ private fun TemplateCard(
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            TemplateInfoRow(label = "الرصيد الحالي", value = "${card.balance}", bold = true)
+            BalanceBox(label = "الرصيد الحالي", value = card.balance)
             TemplateInfoRow(label = "رصيد الفترة", value = "${card.periodBalance}")
             TemplateInfoRow(label = "بداية الفترة", value = formatTemplateDate(card.periodStart))
             TemplateInfoRow(label = "نوع الحساب", value = card.accountType)

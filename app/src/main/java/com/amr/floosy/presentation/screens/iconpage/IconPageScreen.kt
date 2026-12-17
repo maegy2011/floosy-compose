@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,25 +35,53 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.amr.floosy.R
+import com.amr.floosy.presentation.components.pageOnColor
+import com.amr.floosy.presentation.components.rememberPageBackground
+import com.amr.floosy.presentation.components.rememberPageColor
+import com.amr.floosy.presentation.theme.PageColors
 
 /**
  * صفحة أيقونة واحدة بهيدر وكارت موحّدين — نسخة Compose من IconPageActivity.
- * تعرض الأيقونة في المنتصف مع عنوانها وزر رجوع.
+ * لون الخلفية والهيدر مشتق من لون صفحة المزوّد (WE / اتصالات / فودافون)،
+ * والأيقونة في الكارت بحد أقصى 180dp مع عنوانها وزر رجوع.
+ *
+ * @param onSettings يُعرض زر الإعدادات (⋮) في الهيدر لو مُرِّر — يفتح صفحة إعدادات
+ * الصفحة نفسها كما كان buildHeader(showDots=true) القديم. الـNavigation الحالي
+ * لا يمرّره بعد (يحتاج ربطًا بـRoutes.PAGE_SETTINGS).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IconPageScreen(
     title: String,
     iconRes: Int,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSettings: (() -> Unit)? = null
 ) {
+    val pageKey = pageKeyForTitle(title)
+    val pageColor = rememberPageColor(pageKey)
+    val pageBg = rememberPageBackground(pageKey)
+
     Scaffold(
+        containerColor = pageBg,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageColor,
+                    titleContentColor = pageOnColor(pageColor),
+                    navigationIconContentColor = pageOnColor(pageColor),
+                    actionIconContentColor = pageOnColor(pageColor)
+                ),
                 title = { Text(title, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+                    }
+                },
+                actions = {
+                    if (onSettings != null) {
+                        IconButton(onClick = onSettings) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "الإعدادات")
+                        }
                     }
                 }
             )
@@ -60,6 +91,7 @@ fun IconPageScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -82,7 +114,9 @@ fun IconPageScreen(
                         Image(
                             painter = painterResource(id = iconRes),
                             contentDescription = title,
-                            modifier = Modifier.size(140.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp),
                             contentScale = ContentScale.Fit,
                             // أيقونات ic_new_* البيضاء تُلوَّن؛ الشعارات القديمة تفضل بألوانها.
                             colorFilter = if (isNewIcon(iconRes)) {
@@ -105,10 +139,20 @@ fun IconPageScreen(
                 onClick = onBack,
                 shape = RoundedCornerShape(24.dp)
             ) {
-                Text("رجوع")
+                Text("→ رجوع")
             }
         }
     }
+}
+
+/** اسم العنوان → مفتاح لون الصفحة (نظير PageColors.pageForName القديمة). */
+private fun pageKeyForTitle(title: String): String = when {
+    title.equals("WE", ignoreCase = true) || title.contains("WE") -> PageColors.WE
+    title.contains("اتصالات") || title.equals("Etisalat", ignoreCase = true) ->
+        PageColors.ETISALAT
+    title.contains("فودافون") || title.equals("Vodafone", ignoreCase = true) ->
+        PageColors.VODAFONE
+    else -> PageColors.WE
 }
 
 private fun isNewIcon(res: Int): Boolean = res == R.drawable.ic_new_card ||

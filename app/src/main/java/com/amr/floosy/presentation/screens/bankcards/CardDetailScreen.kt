@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,7 @@ import com.amr.floosy.presentation.components.TransferFeeSection
 import com.amr.floosy.presentation.viewmodel.BankCardViewModel
 import com.amr.floosy.presentation.viewmodel.BankFeesViewModel
 import com.amr.floosy.presentation.viewmodel.OpModeViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -119,6 +122,11 @@ fun CardDetailScreen(
     var amountText by remember { mutableStateOf("") }
     var purposeText by remember { mutableStateOf("") }
     var addError by remember { mutableStateOf("") }
+    var addPositive by remember { mutableStateOf(true) }
+    var pendingDeleteCard by remember { mutableStateOf(false) }
+    var editingMovement by remember { mutableStateOf<com.amr.floosy.domain.model.BankMovement?>(null) }
+    var deletingMovement by remember { mutableStateOf<com.amr.floosy.domain.model.BankMovement?>(null) }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -130,6 +138,9 @@ fun CardDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { pendingDeleteCard = true }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "حذف الكارت")
+                    }
                     IconButton(onClick = { onEdit(cardId) }) {
                         Icon(Icons.Filled.Edit, contentDescription = "تعديل")
                     }
@@ -210,7 +221,10 @@ fun CardDetailScreen(
                     }
                 }
             }
-            item { CardOpeningSection(scope = cardId) }
+            // الرصيد الافتتاحي للديبت/المدفوع مقدما فقط؛ الفيزا ليها الفوترة (زي makeEditorCard القديم).
+            if (card?.accountType?.contains("Visa") != true) {
+                item { CardOpeningSection(scope = cardId) }
+            }
             item {
                 Text(
                     "الحركات",
@@ -254,6 +268,16 @@ fun CardDetailScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = if (m.amount >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             )
+                            IconButton(onClick = { editingMovement = m }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "تعديل الحركة")
+                            }
+                            IconButton(onClick = { deletingMovement = m }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "حذف الحركة",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
                             OpLineMenu(
                                 currentMode = mode,
                                 onSelected = { newMode -> opVm.setMode(cardId, opKey, newMode) },
@@ -280,14 +304,27 @@ fun CardDetailScreen(
             title = { Text("إضافة حركة يدوية") },
             text = {
                 Column {
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it },
-                        label = { Text("المبلغ") },
-                        isError = addError.isNotBlank(),
-                        supportingText = { if (addError.isNotBlank()) Text(addError) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { addPositive = !addPositive }) {
+                            Text(
+                                if (addPositive) "+" else "−",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = if (addPositive) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        OutlinedTextField(
+                            value = amountText,
+                            onValueChange = {
+                                amountText = it
+                                addError = ""
+                            },
+                            label = { Text("المبلغ") },
+                            isError = addError.isNotBlank(),
+                            supportingText = { if (addError.isNotBlank()) Text(addError) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = purposeText,
@@ -304,7 +341,8 @@ fun CardDetailScreen(
                         addError = "اكتب المبلغ بالأرقام"
                     } else {
                         addError = ""
-                        vm.addMovement(card, cardId, amount, purposeText)
+                        val signed = if (addPositive) kotlin.math.abs(amount) else -kotlin.math.abs(amount)
+                        vm.addMovement(card, cardId, signed, purposeText)
                         amountText = ""
                         purposeText = ""
                         showAdd = false
@@ -313,6 +351,113 @@ fun CardDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAdd = false }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    if (pendingDeleteCard) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteCard = false },
+            title = { Text("حذف الكارت") },
+            text = {
+                Text(
+                    "تمسح ${card?.name?.ifBlank { "الكارت ده" } ?: "الكارت ده"} ببياناته وحركاته؟"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteCard = false
+                    card?.let { vm.delete(it) }
+                    onBack()
+                }) { Text("امسح", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteCard = false }) { Text("لأ") }
+            },
+        )
+    }
+
+    val editing = editingMovement
+    if (editing != null) {
+        var editPositive by remember(editing.movementId) { mutableStateOf(editing.amount >= 0) }
+        var editAmount by remember(editing.movementId) {
+            mutableStateOf(kotlin.math.abs(editing.amount).toString())
+        }
+        var editPurpose by remember(editing.movementId) { mutableStateOf(editing.purpose) }
+        var editError by remember(editing.movementId) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { editingMovement = null },
+            title = { Text("تعديل المبلغ") },
+            text = {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { editPositive = !editPositive }) {
+                            Text(
+                                if (editPositive) "+" else "−",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = if (editPositive) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        OutlinedTextField(
+                            value = editAmount,
+                            onValueChange = {
+                                editAmount = it
+                                editError = ""
+                            },
+                            label = { Text("المبلغ") },
+                            isError = editError.isNotBlank(),
+                            supportingText = { if (editError.isNotBlank()) Text(editError) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = editPurpose,
+                        onValueChange = { editPurpose = it },
+                        label = { Text("غرض التحويل (اختياري)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val value = editAmount.trim().toDoubleOrNull()
+                    if (value == null) {
+                        editError = "اكتب المبلغ بالأرقام"
+                    } else {
+                        val signed = if (editPositive) kotlin.math.abs(value) else -kotlin.math.abs(value)
+                        scope.launch {
+                            runCatching {
+                                vm.movementRepository.update(
+                                    editing.copy(amount = signed, purpose = editPurpose.trim())
+                                )
+                            }
+                        }
+                        editingMovement = null
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMovement = null }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    val deleting = deletingMovement
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { deletingMovement = null },
+            title = { Text("حذف الحركة") },
+            text = { Text("تمسح الحركة دي؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { runCatching { vm.movementRepository.delete(deleting) } }
+                    deletingMovement = null
+                }) { Text("امسح", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMovement = null }) { Text("لأ") }
             },
         )
     }

@@ -1,5 +1,10 @@
 package com.amr.floosy.presentation.screens.requests
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,11 +54,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageColor
+import com.amr.floosy.data.backup.BackupScope
 import com.amr.floosy.data.notification.FloosyNotifications
 import com.amr.floosy.domain.model.SchedItem
+import com.amr.floosy.presentation.viewmodel.BackupViewModel
 import com.amr.floosy.presentation.viewmodel.RequestViewModel
 import com.amr.floosy.presentation.viewmodel.SchedViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -63,12 +73,43 @@ fun RequestSettingsScreen(
     onBack: () -> Unit,
     viewModel: RequestViewModel = hiltViewModel(),
     schedViewModel: SchedViewModel = hiltViewModel(),
+    backupViewModel: BackupViewModel = hiltViewModel(),
 ) {
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val min by viewModel.min.collectAsStateWithLifecycle()
     val schedItems by schedViewModel.items.collectAsStateWithLifecycle()
+    val backupState by backupViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val pageColor = rememberPageColor("request")
+
+    var confirmDeleteTemplate by remember { mutableStateOf<Long?>(null) }
+    var schedOpen by remember { mutableStateOf(false) }
+    var viewedBackup by remember { mutableStateOf<String?>(null) }
+
+    // كارت الباك اب الخاص بنطاق الريكوست (نظير BackupCardUi.create(request))
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) backupViewModel.exportTo(uri, includeImages = false, includeSms = false, scope = BackupScope.REQUESTS)
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) backupViewModel.importFrom(uri, BackupScope.REQUESTS)
+    }
+    val viewBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                backupViewModel.readSummary(uri).fold(
+                    { s -> viewedBackup = s.describe() },
+                    { e -> viewedBackup = "تعذر القراءة: ${e.message ?: "خطأ غير معروف"}" }
+                )
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         runCatching { FloosyNotifications.ensureChannels(context) }
@@ -224,9 +265,10 @@ fun RequestSettingsScreen(
                             Text(
                                 t.text,
                                 style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 3,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { viewModel.deleteTemplate(t.id) }) {
+                            IconButton(onClick = { confirmDeleteTemplate = t.id }) {
                                 Icon(
                                     Icons.Filled.Delete,
                                     contentDescription = "مسح القالب",
@@ -261,55 +303,125 @@ fun RequestSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "اشعارات مجدولة",
+                            "Request — البنك المركزي المصري",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { openSchedDialog(null) }) { Text("اضافة +") }
+                        TextButton(onClick = { schedOpen = !schedOpen }) {
+                            Text(if (schedOpen) "إخفاء" else "عرض")
+                        }
                     }
-                    if (schedItems.isEmpty()) {
-                        Text(
-                            "لا توجد اشعارات مجدولة",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    for (item in schedItems) {
+                    if (schedOpen) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { openSchedDialog(item) }
-                                .padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                val nm = item.text.trim().let {
-                                    if (it.length > 30) it.substring(0, 30) else it
-                                }
-                                Text(nm, style = MaterialTheme.typography.bodyLarge)
-                                val sub = when {
-                                    item.mode == 0 -> "مع يوم الراتب"
-                                    else -> item.dt.ifBlank { "بدون تاريخ" }
-                                } + if (item.repeat) " · شهري" else ""
-                                Text(
-                                    sub,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = item.enabled,
-                                onCheckedChange = { schedViewModel.toggle(item) },
+                            Text(
+                                "اشعارات مجدولة",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { schedViewModel.deleteById(item.id) }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "مسح التنبيه",
-                                    tint = MaterialTheme.colorScheme.error,
+                            TextButton(onClick = { openSchedDialog(null) }) { Text("اضافة +") }
+                        }
+                        if (schedItems.isEmpty()) {
+                            Text(
+                                "لا توجد اشعارات مجدولة",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        for (item in schedItems) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { openSchedDialog(item) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val nm = item.text.trim().let {
+                                        if (it.length > 30) it.substring(0, 30) else it
+                                    }
+                                    Text(nm, style = MaterialTheme.typography.bodyLarge)
+                                    val sub = when {
+                                        item.mode == 0 -> "مع يوم الراتب"
+                                        else -> item.dt.ifBlank { "بدون تاريخ" }
+                                    } + if (item.repeat) " · شهري" else ""
+                                    Text(
+                                        sub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = item.enabled,
+                                    onCheckedChange = { schedViewModel.toggle(item) },
                                 )
+                                IconButton(onClick = { schedViewModel.deleteById(item.id) }) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "مسح التنبيه",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                         }
+                    }
+                }
+            }
+
+            // ─── باك اب نطاق الريكوست (نظير BackupCardUi.create(request)) ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        "باك اب — الريكوست",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "تصدير واستيراد قوالب الريكوست وحد الرصيد والتذكيرات فقط.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                                exportLauncher.launch("floosy-request-$stamp.json")
+                            },
+                            enabled = !backupState.busy,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("تصدير") }
+                        OutlinedButton(
+                            onClick = { importLauncher.launch(arrayOf("application/json")) },
+                            enabled = !backupState.busy,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("استيراد") }
+                        OutlinedButton(
+                            onClick = { viewBackupLauncher.launch(arrayOf("application/json")) },
+                            enabled = !backupState.busy,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("استعراض") }
+                    }
+                    backupState.message?.let { msg ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (backupState.isError) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -377,13 +489,43 @@ fun RequestSettingsScreen(
                     }
                     if (schedMode == 1) {
                         Spacer(Modifier.height(4.dp))
-                        OutlinedTextField(
-                            value = schedDt,
-                            onValueChange = { schedDt = it },
-                            label = { Text("التاريخ والساعة (yyyy-MM-dd HH:mm)") },
-                            singleLine = true,
+                        OutlinedButton(
+                            onClick = {
+                                val cal = Calendar.getInstance()
+                                val parsed = schedDt.trim().let {
+                                    runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(it) }.getOrNull()
+                                }
+                                if (parsed != null) cal.time = parsed
+                                DatePickerDialog(
+                                    context,
+                                    { _, y, m, d ->
+                                        val c2 = Calendar.getInstance()
+                                        c2.set(y, m, d, 9, 0, 0)
+                                        TimePickerDialog(
+                                            context,
+                                            { _, hh, mm ->
+                                                c2.set(Calendar.HOUR_OF_DAY, hh)
+                                                c2.set(Calendar.MINUTE, mm)
+                                                schedDt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                                                    .format(c2.time)
+                                            },
+                                            cal.get(Calendar.HOUR_OF_DAY),
+                                            cal.get(Calendar.MINUTE),
+                                            true,
+                                        ).show()
+                                    },
+                                    cal.get(Calendar.YEAR),
+                                    cal.get(Calendar.MONTH),
+                                    cal.get(Calendar.DAY_OF_MONTH),
+                                ).show()
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                        )
+                        ) {
+                            Text(
+                                if (schedDt.isBlank()) "اختار التاريخ والساعة"
+                                else schedDt
+                            )
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
@@ -418,6 +560,36 @@ fun RequestSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { schedDialog = false }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    // ─── تأكيد مسح القالب ───
+    confirmDeleteTemplate?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteTemplate = null },
+            title = { Text("حذف القالب") },
+            text = { Text("تمسح الفورمة دي؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteTemplate(id)
+                    confirmDeleteTemplate = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteTemplate = null }) { Text("لأ") }
+            },
+        )
+    }
+
+    // ─── استعراض محتوى ملف الباك اب ───
+    viewedBackup?.let { content ->
+        AlertDialog(
+            onDismissRequest = { viewedBackup = null },
+            title = { Text("محتوى باك اب الريكوست") },
+            text = { Text(content) },
+            confirmButton = {
+                TextButton(onClick = { viewedBackup = null }) { Text("تمام") }
             },
         )
     }

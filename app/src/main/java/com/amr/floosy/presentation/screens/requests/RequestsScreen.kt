@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,12 +39,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageColor
+import com.amr.floosy.presentation.viewmodel.BalanceAlertViewModel
 import com.amr.floosy.presentation.viewmodel.RequestViewModel
 import com.amr.floosy.presentation.viewmodel.SchedViewModel
 import java.util.Locale
@@ -55,6 +59,7 @@ fun RequestsScreen(
     onOpenSettings: () -> Unit = {},
     viewModel: RequestViewModel = hiltViewModel(),
     schedViewModel: SchedViewModel = hiltViewModel(),
+    balanceViewModel: BalanceAlertViewModel = hiltViewModel(),
 ) {
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
@@ -62,17 +67,25 @@ fun RequestsScreen(
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val min by viewModel.min.collectAsStateWithLifecycle()
     val dueItems by schedViewModel.dueItems.collectAsStateWithLifecycle()
+    val balanceAlerts by balanceViewModel.alerts.collectAsStateWithLifecycle()
     val pageColor = rememberPageColor("request")
+    val context = LocalContext.current
 
     var query by remember { mutableStateOf("") }
+    // التثبيت (نظير RequestStore.setPinned): يفضل محفوظ في SharedPreferences
+    var pins by remember { mutableStateOf(loadPins(context)) }
+    var confirmDueKey by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf<RequestAlert?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
     }
 
-    val filtered = remember(alerts, query) {
+    val filtered = remember(alerts, query, pins) {
         val q = query.trim().lowercase(Locale.US)
-        if (q.isEmpty()) alerts else alerts.filter { it.body.lowercase(Locale.US).contains(q) }
+        val base = if (q.isEmpty()) alerts else alerts.filter { it.body.lowercase(Locale.US).contains(q) }
+        // المثبت أولاً ثم الأحدث (القائمة أصلًا مرتبة تنازليًا بالطابع)
+        base.sortedBy { if (it.key in pins) 0 else 1 }
     }
 
     Scaffold(
@@ -115,7 +128,7 @@ fun RequestsScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                "التنبيهات المستحقة (${dueItems.size})",
+                                "Request table — التنبيهات المستحقة (${dueItems.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -140,10 +153,45 @@ fun RequestsScreen(
                                         )
                                     }
                                     Spacer(Modifier.width(8.dp))
-                                    TextButton(onClick = { schedViewModel.dismissDue(due.key) }) {
+                                    TextButton(onClick = { confirmDueKey = due.key }) {
                                         Text("تم")
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ─── كارت تنبيه الأرصدة (نظير BalanceAlertsView.make) ───
+            if (balanceAlerts.isNotEmpty()) {
+                item(key = "balance_alerts") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                "تنبيه الأرصدة",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            for (a in balanceAlerts) {
+                                val bank = a.bank.ifBlank { "—" }
+                                val acc = if (a.account.isBlank()) "" else " · ${a.account}"
+                                Text(
+                                    "البنك: $bank$acc",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "حد الرصيد عند: " + String.format(Locale.US, "%,.2f", a.amount),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(6.dp))
                             }
                         }
                     }
@@ -239,6 +287,7 @@ fun RequestsScreen(
             }
 
             items(filtered, key = { it.key }) { alert ->
+                val pinned = alert.key in pins
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -251,7 +300,17 @@ fun RequestsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { viewModel.ignoreAlert(alert.key) }) {
+                            IconButton(onClick = {
+                                pins = togglePin(context, alert.key, pins)
+                            }) {
+                                Icon(
+                                    Icons.Filled.Star,
+                                    contentDescription = if (pinned) "إلغاء تثبيت الرسالة" else "تثبيت الرسالة",
+                                    tint = if (pinned) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { confirmDelete = alert }) {
                                 Icon(
                                     Icons.Filled.Delete,
                                     contentDescription = "حذف الرسالة",
@@ -266,15 +325,65 @@ fun RequestsScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "رسالة مطابقة",
+                            if (pinned) "مثبتة" else "رسالة مطابقة",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (pinned) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
         }
     }
+
+    confirmDueKey?.let { key ->
+        AlertDialog(
+            onDismissRequest = { confirmDueKey = null },
+            title = { Text("تعليم التنبيه كمنفذ؟") },
+            text = { Text("هيتسجل إن التنبيه ده اتنفذ ومش هيظهر تاني.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    schedViewModel.dismissDue(key)
+                    confirmDueKey = null
+                }) { Text("تم") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDueKey = null }) { Text("لأ") }
+            },
+        )
+    }
+
+    confirmDelete?.let { alert ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("حذف الرسالة") },
+            text = { Text("تمسح الرسالة دي وتتجاهلها؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.ignoreAlert(alert.key)
+                    confirmDelete = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text("لأ") }
+            },
+        )
+    }
+}
+
+private fun loadPins(context: android.content.Context): Set<String> =
+    context.getSharedPreferences("req_pin", android.content.Context.MODE_PRIVATE)
+        .getStringSet("s", emptySet())?.toSet() ?: emptySet()
+
+private fun togglePin(
+    context: android.content.Context,
+    key: String,
+    current: Set<String>,
+): Set<String> {
+    val next = if (key in current) current - key else current + key
+    context.getSharedPreferences("req_pin", android.content.Context.MODE_PRIVATE)
+        .edit().putStringSet("s", next).apply()
+    return next
 }
 
 private fun lateLabel(stamp: Long): String {

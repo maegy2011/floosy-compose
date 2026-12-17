@@ -1,5 +1,6 @@
 package com.amr.floosy.presentation.screens.central
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -51,6 +53,7 @@ import com.amr.floosy.domain.model.CentralManual
 import com.amr.floosy.domain.model.CentralRule
 import com.amr.floosy.presentation.components.BalanceBox
 import com.amr.floosy.presentation.components.FloosyFormat
+import com.amr.floosy.presentation.components.MonthCapsule
 import com.amr.floosy.presentation.components.OpTableRow
 import com.amr.floosy.presentation.components.OpsTableHead
 import com.amr.floosy.presentation.components.OpsTableRow
@@ -86,6 +89,8 @@ fun CentralScreen(
     var showAddRule by remember { mutableStateOf(false) }
     var showAddManual by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableStateOf(0) }
+    var pendingManualDelete by remember { mutableStateOf<CentralManual?>(null) }
+    var pendingRuleDelete by remember { mutableStateOf<CentralRule?>(null) }
 
     // أول كارت يُختار تلقائياً حتى يظهر جدول الشهر والقواعد والحركات
     LaunchedEffect(cards, selectedId) {
@@ -107,6 +112,25 @@ fun CentralScreen(
 
     val pageColor = rememberPageColor(PageColors.CENTRAL)
     val pageBg = rememberPageBackground(PageColors.CENTRAL)
+
+    // سحب أفقي على الكارت يقلب الشهر (نظير OnTouchListener في CentralBankActivity):
+    // سحب لليمين = الشهر السابق، ولليسار = التالي مع التوقف عند آخر شهر مفتوح.
+    val monthSwipe = Modifier.pointerInput(ref) {
+        var total = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { total = 0f },
+            onDragCancel = { total = 0f },
+            onDragEnd = {
+                val threshold = 80.dp.toPx()
+                if (total > threshold) {
+                    ref = CentralEngine.shiftMonth(ref, -1)
+                } else if (total < -threshold && canNext) {
+                    ref = CentralEngine.shiftMonth(ref, 1)
+                }
+            },
+            onHorizontalDrag = { _, dragAmount -> total += dragAmount },
+        )
+    }
 
     Scaffold(
         containerColor = pageBg,
@@ -170,31 +194,20 @@ fun CentralScreen(
 
             // ─── التنقل بين الشهور ───
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { ref = CentralEngine.shiftMonth(ref, -1) }) { Text("السابق") }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            CentralEngine.monthLabel(ref),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = { ref = CentralEngine.shiftMonth(ref, 1) },
-                            enabled = canNext
-                        ) { Text("التالي") }
-                    }
+                Card(modifier = Modifier.fillMaxWidth().then(monthSwipe)) {
+                    MonthCapsule(
+                        monthKey = CentralEngine.monthKey(ref),
+                        onPrev = { ref = CentralEngine.shiftMonth(ref, -1) },
+                        onNext = { if (canNext) ref = CentralEngine.shiftMonth(ref, 1) },
+                        canNext = canNext,
+                    )
                 }
             }
 
             // ─── بطاقة الشهر: الرصيد الحالي + السابق + حالة المرتب ───
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(monthSwipe),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
@@ -228,6 +241,14 @@ fun CentralScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
+                            val monthName = CentralEngine.MONTHS.getOrNull(ref.month).orEmpty()
+                            if (monthName.isNotBlank()) {
+                                Text(
+                                    "برجاء تسجيل مرتب شهر $monthName",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
@@ -294,7 +315,7 @@ fun CentralScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
-                            IconButton(onClick = { viewModel.deleteManual(m.id) }) {
+                            IconButton(onClick = { pendingManualDelete = m }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "حذف")
                             }
                         }
@@ -325,7 +346,7 @@ fun CentralScreen(
                                 },
                                 modifier = Modifier.padding(horizontal = 8.dp)
                             )
-                            IconButton(onClick = { viewModel.deleteRule(rule.id) }) {
+                            IconButton(onClick = { pendingRuleDelete = rule }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "حذف")
                             }
                         }
@@ -397,6 +418,42 @@ fun CentralScreen(
                     )
                 )
                 showAddManual = false
+            }
+        )
+    }
+
+    // ─── تأكيد حذف الحركة اليدوية (نظير «تمسح الحركة دي؟») ───
+    pendingManualDelete?.let { manual ->
+        AlertDialog(
+            onDismissRequest = { pendingManualDelete = null },
+            title = { Text("حذف الحركة") },
+            text = { Text("تمسح الحركة دي؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteManual(manual.id)
+                    pendingManualDelete = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingManualDelete = null }) { Text("لأ") }
+            }
+        )
+    }
+
+    // ─── تأكيد حذف القاعدة (نظير «تمسح الرسالة دي؟») ───
+    pendingRuleDelete?.let { rule ->
+        AlertDialog(
+            onDismissRequest = { pendingRuleDelete = null },
+            title = { Text("حذف القاعدة") },
+            text = { Text("تمسح الرسالة دي؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteRule(rule.id)
+                    pendingRuleDelete = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRuleDelete = null }) { Text("لأ") }
             }
         )
     }

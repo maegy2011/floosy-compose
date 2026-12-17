@@ -158,6 +158,8 @@ fun PageSettingsScreen(
     var ruleText by remember { mutableStateOf("") }
     var ruleKind by remember { mutableStateOf("خصم") }
     var ruleCardId by remember { mutableStateOf("") }
+    // تأكيد حذف القاعدة (نظير RulesCardUi: «تمسح الرسالة دي؟») — (id to text)
+    var pendingRuleDelete by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     Scaffold(
         topBar = {
@@ -341,7 +343,7 @@ fun PageSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "قواعد الرسائل",
+                            "قواعد الرسائل (${rules.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
@@ -391,7 +393,7 @@ fun PageSettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(onClick = { viewModel.deleteRule(rule.id) }) {
+                                IconButton(onClick = { pendingRuleDelete = rule.id to rule.text }) {
                                     Icon(
                                         Icons.Filled.Delete,
                                         contentDescription = "حذف",
@@ -591,6 +593,24 @@ fun PageSettingsScreen(
             text = { Text(backupMsg) },
             confirmButton = {
                 TextButton(onClick = { backupVm.dismissMessage() }) { Text("تمام") }
+            },
+        )
+    }
+
+    // ─── تأكيد حذف القاعدة ───
+    pendingRuleDelete?.let { pair ->
+        AlertDialog(
+            onDismissRequest = { pendingRuleDelete = null },
+            title = { Text("حذف القاعدة") },
+            text = { Text("تمسح الرسالة دي؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteRule(pair.first)
+                    pendingRuleDelete = null
+                }) { Text("امسح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRuleDelete = null }) { Text("لأ") }
             },
         )
     }
