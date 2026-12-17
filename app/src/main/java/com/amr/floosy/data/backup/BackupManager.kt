@@ -566,21 +566,21 @@ class BackupManager @Inject constructor(
 
 // ─── مساعدات JSON ───
 
-private fun JSONArray.putAllObjects(items: List<JSONObject>): JSONArray {
+internal fun JSONArray.putAllObjects(items: List<JSONObject>): JSONArray {
     items.forEach { put(it) }
     return this
 }
 
-private fun jsonArrayOf(items: List<JSONObject>): JSONArray = JSONArray().putAllObjects(items)
+internal fun jsonArrayOf(items: List<JSONObject>): JSONArray = JSONArray().putAllObjects(items)
 
-private fun JSONObject.countArray(key: String): Int {
+internal fun JSONObject.countArray(key: String): Int {
     val arr = optJSONArray(key)
     if (arr != null) return arr.length()
     return if (optJSONObject(key) != null) 1 else 0
 }
 
 /** يقبل المصفوفة أو الكائن المفرد في نفس المفتاح. */
-private fun JSONObject.listAt(key: String): List<JSONObject> {
+internal fun JSONObject.listAt(key: String): List<JSONObject> {
     val arr = optJSONArray(key)
     if (arr != null) {
         val out = ArrayList<JSONObject>(arr.length())
@@ -595,12 +595,12 @@ private fun JSONObject.listAt(key: String): List<JSONObject> {
 }
 
 /** نسخة مراعية لنطاق الباك اب: ترجع فاضية لو الجدول خارج النطاق المختار. */
-private fun JSONObject.listAt(key: String, scope: BackupScope): List<JSONObject> =
+internal fun JSONObject.listAt(key: String, scope: BackupScope): List<JSONObject> =
     if (scope.includesTable(key)) listAt(key) else emptyList()
 
 // ─── Entity → JSON ───
 
-private fun BankCardEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun BankCardEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("name", name)
     put("accountNo", accountNo)
@@ -613,7 +613,7 @@ private fun BankCardEntity.toJson(): JSONObject = JSONObject().apply {
     put("periodBalance", periodBalance)
 }
 
-private fun BankMovementEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun BankMovementEntity.toJson(): JSONObject = JSONObject().apply {
     put("movementId", movementId)
     put("cardId", cardId)
     put("amount", amount)
@@ -624,7 +624,7 @@ private fun BankMovementEntity.toJson(): JSONObject = JSONObject().apply {
     put("purpose", purpose)
 }
 
-private fun VisaCardEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun VisaCardEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("name", name)
     put("accountNo", accountNo)
@@ -637,7 +637,7 @@ private fun VisaCardEntity.toJson(): JSONObject = JSONObject().apply {
     put("periodBalance", periodBalance)
 }
 
-private fun InstallmentPlanEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun InstallmentPlanEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("cardId", cardId)
     put("name", name)
@@ -652,13 +652,13 @@ private fun InstallmentPlanEntity.toJson(): JSONObject = JSONObject().apply {
     put("dueMode", dueMode)
 }
 
-private fun SalaryPostEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun SalaryPostEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("amount", amount)
     put("dateTime", dateTime)
 }
 
-private fun SchedItemEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun SchedItemEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("text", text)
     put("mode", mode)
@@ -667,12 +667,12 @@ private fun SchedItemEntity.toJson(): JSONObject = JSONObject().apply {
     put("enabled", enabled)
 }
 
-private fun RequestTemplateEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun RequestTemplateEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("text", text)
 }
 
-private fun RequestMinEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun RequestMinEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("threshold", threshold)
     put("dismissed", dismissed)
@@ -680,33 +680,33 @@ private fun RequestMinEntity.toJson(): JSONObject = JSONObject().apply {
     put("snoozedUntil", snoozedUntil)
 }
 
-private fun TransferFeeEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun TransferFeeEntity.toJson(): JSONObject = JSONObject().apply {
     put("bankId", bankId)
     put("targetKey", targetKey)
     put("mode", mode)
     put("value", value)
 }
 
-private fun AdminFeeEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun AdminFeeEntity.toJson(): JSONObject = JSONObject().apply {
     put("cardId", cardId)
     put("amount", amount)
     put("mode", mode)
     put("history", history)
 }
 
-private fun CentralCardEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun CentralCardEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("name", name)
 }
 
-private fun CentralRuleEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun CentralRuleEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("centralCardId", centralCardId)
     put("text", text)
     put("kind", kind)
 }
 
-private fun CentralManualEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun CentralManualEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("centralCardId", centralCardId)
     put("amount", amount)
@@ -715,7 +715,7 @@ private fun CentralManualEntity.toJson(): JSONObject = JSONObject().apply {
     put("purpose", purpose)
 }
 
-private fun SmsRuleEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun SmsRuleEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("cardId", cardId)
     put("text", text)
@@ -723,7 +723,7 @@ private fun SmsRuleEntity.toJson(): JSONObject = JSONObject().apply {
     put("created", created)
 }
 
-private fun NearMissEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun NearMissEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("scope", scope)
     put("ruleId", ruleId)
@@ -731,14 +731,14 @@ private fun NearMissEntity.toJson(): JSONObject = JSONObject().apply {
     put("stamp", stamp)
 }
 
-private fun BalanceAlertEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun BalanceAlertEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("bank", bank)
     put("account", account)
     put("amount", amount)
 }
 
-private fun HomeTileEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun HomeTileEntity.toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("type", type)
     put("title", title)
@@ -749,20 +749,20 @@ private fun HomeTileEntity.toJson(): JSONObject = JSONObject().apply {
     put("locked", locked)
 }
 
-private fun OpeningEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun OpeningEntity.toJson(): JSONObject = JSONObject().apply {
     put("scope", scope)
     put("start", start)
     put("balance", balance)
 }
 
-private fun SmsIgnoreEntity.toJson(): JSONObject = JSONObject().apply {
+internal fun SmsIgnoreEntity.toJson(): JSONObject = JSONObject().apply {
     put("key", key)
     put("stamp", stamp)
 }
 
 // ─── JSON → Entity ───
 
-private fun JSONObject.toBankCard(): BankCardEntity = BankCardEntity(
+internal fun JSONObject.toBankCard(): BankCardEntity = BankCardEntity(
     id = optString("id", ""),
     name = optString("name", ""),
     accountNo = optString("accountNo", ""),
@@ -775,7 +775,7 @@ private fun JSONObject.toBankCard(): BankCardEntity = BankCardEntity(
     periodBalance = optDouble("periodBalance", 0.0)
 )
 
-private fun JSONObject.toBankMovement(): BankMovementEntity = BankMovementEntity(
+internal fun JSONObject.toBankMovement(): BankMovementEntity = BankMovementEntity(
     movementId = optLong("movementId", 0L),
     cardId = optString("cardId", ""),
     amount = optDouble("amount", 0.0),
@@ -786,7 +786,7 @@ private fun JSONObject.toBankMovement(): BankMovementEntity = BankMovementEntity
     purpose = optString("purpose", "")
 )
 
-private fun JSONObject.toVisaCard(): VisaCardEntity = VisaCardEntity(
+internal fun JSONObject.toVisaCard(): VisaCardEntity = VisaCardEntity(
     id = optString("id", ""),
     name = optString("name", ""),
     accountNo = optString("accountNo", ""),
@@ -799,7 +799,7 @@ private fun JSONObject.toVisaCard(): VisaCardEntity = VisaCardEntity(
     periodBalance = optDouble("periodBalance", 0.0)
 )
 
-private fun JSONObject.toInstallmentPlan(): InstallmentPlanEntity = InstallmentPlanEntity(
+internal fun JSONObject.toInstallmentPlan(): InstallmentPlanEntity = InstallmentPlanEntity(
     id = optString("id", ""),
     cardId = optString("cardId", ""),
     name = optString("name", ""),
@@ -814,13 +814,13 @@ private fun JSONObject.toInstallmentPlan(): InstallmentPlanEntity = InstallmentP
     dueMode = optString("dueMode", "ثابت")
 )
 
-private fun JSONObject.toSalaryPost(): SalaryPostEntity = SalaryPostEntity(
+internal fun JSONObject.toSalaryPost(): SalaryPostEntity = SalaryPostEntity(
     id = optLong("id", 0L),
     amount = optDouble("amount", 0.0),
     dateTime = optString("dateTime", "")
 )
 
-private fun JSONObject.toSchedItem(): SchedItemEntity = SchedItemEntity(
+internal fun JSONObject.toSchedItem(): SchedItemEntity = SchedItemEntity(
     id = optString("id", ""),
     text = optString("text", ""),
     mode = optInt("mode", 0),
@@ -829,12 +829,12 @@ private fun JSONObject.toSchedItem(): SchedItemEntity = SchedItemEntity(
     enabled = optBoolean("enabled", true)
 )
 
-private fun JSONObject.toRequestTemplate(): RequestTemplateEntity = RequestTemplateEntity(
+internal fun JSONObject.toRequestTemplate(): RequestTemplateEntity = RequestTemplateEntity(
     id = optLong("id", 0L),
     text = optString("text", "")
 )
 
-private fun JSONObject.toRequestMin(): RequestMinEntity = RequestMinEntity(
+internal fun JSONObject.toRequestMin(): RequestMinEntity = RequestMinEntity(
     id = optInt("id", 1),
     threshold = optDouble("threshold", 0.0),
     dismissed = optDouble("dismissed", 0.0),
@@ -842,33 +842,33 @@ private fun JSONObject.toRequestMin(): RequestMinEntity = RequestMinEntity(
     snoozedUntil = optLong("snoozedUntil", 0L)
 )
 
-private fun JSONObject.toTransferFee(): TransferFeeEntity = TransferFeeEntity(
+internal fun JSONObject.toTransferFee(): TransferFeeEntity = TransferFeeEntity(
     bankId = optString("bankId", ""),
     targetKey = optString("targetKey", ""),
     mode = optInt("mode", 0),
     value = optDouble("value", 0.0)
 )
 
-private fun JSONObject.toAdminFee(): AdminFeeEntity = AdminFeeEntity(
+internal fun JSONObject.toAdminFee(): AdminFeeEntity = AdminFeeEntity(
     cardId = optString("cardId", ""),
     amount = optDouble("amount", 0.0),
     mode = optInt("mode", 0),
     history = optString("history", "")
 )
 
-private fun JSONObject.toCentralCard(): CentralCardEntity = CentralCardEntity(
+internal fun JSONObject.toCentralCard(): CentralCardEntity = CentralCardEntity(
     id = optString("id", ""),
     name = optString("name", "")
 )
 
-private fun JSONObject.toCentralRule(): CentralRuleEntity = CentralRuleEntity(
+internal fun JSONObject.toCentralRule(): CentralRuleEntity = CentralRuleEntity(
     id = optString("id", ""),
     centralCardId = optString("centralCardId", ""),
     text = optString("text", ""),
     kind = optString("kind", "خصم")
 )
 
-private fun JSONObject.toCentralManual(): CentralManualEntity = CentralManualEntity(
+internal fun JSONObject.toCentralManual(): CentralManualEntity = CentralManualEntity(
     id = optLong("id", 0L),
     centralCardId = optString("centralCardId", ""),
     amount = optDouble("amount", 0.0),
@@ -877,7 +877,7 @@ private fun JSONObject.toCentralManual(): CentralManualEntity = CentralManualEnt
     purpose = optString("purpose", "")
 )
 
-private fun JSONObject.toSmsRule(): SmsRuleEntity = SmsRuleEntity(
+internal fun JSONObject.toSmsRule(): SmsRuleEntity = SmsRuleEntity(
     id = optString("id", ""),
     cardId = optString("cardId", ""),
     text = optString("text", ""),
@@ -885,7 +885,7 @@ private fun JSONObject.toSmsRule(): SmsRuleEntity = SmsRuleEntity(
     created = optLong("created", 0L)
 )
 
-private fun JSONObject.toNearMiss(): NearMissEntity = NearMissEntity(
+internal fun JSONObject.toNearMiss(): NearMissEntity = NearMissEntity(
     id = optString("id", ""),
     scope = optString("scope", ""),
     ruleId = optString("ruleId", ""),
@@ -893,14 +893,14 @@ private fun JSONObject.toNearMiss(): NearMissEntity = NearMissEntity(
     stamp = optLong("stamp", 0L)
 )
 
-private fun JSONObject.toBalanceAlert(): BalanceAlertEntity = BalanceAlertEntity(
+internal fun JSONObject.toBalanceAlert(): BalanceAlertEntity = BalanceAlertEntity(
     id = optString("id", ""),
     bank = optString("bank", ""),
     account = optString("account", ""),
     amount = optDouble("amount", 0.0)
 )
 
-private fun JSONObject.toHomeTile(): HomeTileEntity = HomeTileEntity(
+internal fun JSONObject.toHomeTile(): HomeTileEntity = HomeTileEntity(
     id = optString("id", ""),
     type = optInt("type", 0),
     title = optString("title", ""),
@@ -911,13 +911,13 @@ private fun JSONObject.toHomeTile(): HomeTileEntity = HomeTileEntity(
     locked = optBoolean("locked", false)
 )
 
-private fun JSONObject.toOpening(): OpeningEntity = OpeningEntity(
+internal fun JSONObject.toOpening(): OpeningEntity = OpeningEntity(
     scope = optString("scope", ""),
     start = optLong("start", 0L),
     balance = optDouble("balance", 0.0)
 )
 
-private fun JSONObject.toSmsIgnore(): SmsIgnoreEntity = SmsIgnoreEntity(
+internal fun JSONObject.toSmsIgnore(): SmsIgnoreEntity = SmsIgnoreEntity(
     key = optString("key", ""),
     stamp = optLong("stamp", 0L)
 )

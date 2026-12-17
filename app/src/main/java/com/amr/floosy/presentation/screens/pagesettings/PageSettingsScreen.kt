@@ -49,8 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.presentation.screens.bankcards.CardOpeningSection
+import com.amr.floosy.data.backup.ScreenBackupManager
 import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.PageSettingsViewModel
+import com.amr.floosy.presentation.viewmodel.ScreenBackupViewModel
 
 /** اسم الصفحة: أسماء خاصة بالصفحات غير الملونة ثم الرجوع لمكتبة ألوان الصفحات. */
 private fun pageTitle(key: String): String = when (key) {
@@ -132,6 +134,16 @@ fun PageSettingsScreen(
     val hex = PageColors.hex(colorsJson, pageKey)
     val swatch = PageColors.color(hex)
     val shortcuts = shortcutsFor(pageKey, cards.firstOrNull()?.id)
+
+    // ─── باك اب الصفحة (نظير BackupCardUi + BackupScopeIo) ───
+    val backupVm: ScreenBackupViewModel = hiltViewModel()
+    val backupPath by backupVm.lastPath.collectAsStateWithLifecycle()
+    val backupMsg by backupVm.message.collectAsStateWithLifecycle()
+    val backupPreview by backupVm.preview.collectAsStateWithLifecycle()
+    val pendingRestore by backupVm.pendingFile.collectAsStateWithLifecycle()
+    val backupBusy by backupVm.busy.collectAsStateWithLifecycle()
+    val backupScope = remember(pageKey, title) { ScreenBackupManager.scopeOf(pageKey, title) }
+    LaunchedEffect(backupScope?.id) { backupScope?.let { backupVm.load(it) } }
 
     // نطاق الرصيد الافتتاحي: كارت الصفحة نفسه أو أول كارت لصفحة الأهلي؛
     // المركزي له شاشة مستقلة فيها رصيده الافتتاحي.
@@ -392,6 +404,48 @@ fun PageSettingsScreen(
                 }
             }
 
+            // ─── باك اب الصفحة: تصدير / استيراد / استعراض ───
+            if (backupScope != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "باك اب — ${backupScope.title}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            backupPath.ifBlank { "لا يوجد باك اب بعد" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { backupVm.export(backupScope) },
+                                modifier = Modifier.weight(1f),
+                                enabled = !backupBusy,
+                            ) { Text("تصدير") }
+                            OutlinedButton(
+                                onClick = { backupVm.prepareRestore(backupScope) },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("استيراد") }
+                            OutlinedButton(
+                                onClick = { backupVm.view(backupScope) },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("استعراض") }
+                        }
+                    }
+                }
+            }
+
             // ─── الوجهات المرتبطة (الاختصارات) ───
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -499,6 +553,44 @@ fun PageSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddRule = false }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    if (pendingRestore.isNotEmpty() && backupScope != null) {
+        AlertDialog(
+            onDismissRequest = { backupVm.cancelRestore() },
+            title = { Text("استرجاع ${backupScope.title}") },
+            text = {
+                Text("استرجاع من ${pendingRestore.substringAfterLast('/')}؟\nهيتم استبدال بيانات الفرع ده بس.")
+            },
+            confirmButton = {
+                TextButton(onClick = { backupVm.confirmRestore(backupScope) }) { Text("استرجاع") }
+            },
+            dismissButton = {
+                TextButton(onClick = { backupVm.cancelRestore() }) { Text("إلغاء") }
+            },
+        )
+    }
+
+    if (backupPreview.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { backupVm.dismissPreview() },
+            title = { Text("محتوى باك اب ${backupScope?.title ?: ""}") },
+            text = { Text(backupPreview) },
+            confirmButton = {
+                TextButton(onClick = { backupVm.dismissPreview() }) { Text("تمام") }
+            },
+        )
+    }
+
+    if (backupMsg.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { backupVm.dismissMessage() },
+            title = { Text("باك اب") },
+            text = { Text(backupMsg) },
+            confirmButton = {
+                TextButton(onClick = { backupVm.dismissMessage() }) { Text("تمام") }
             },
         )
     }
