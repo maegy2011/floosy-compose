@@ -32,8 +32,8 @@ class InstallmentViewModel @Inject constructor(
 
     val uiState: StateFlow<UiState<List<InstallmentPlan>>> = _cardId.flatMapLatest { id ->
         val source = if (id.isNullOrBlank()) flowOf(emptyList()) else repository.getByCard(id)
-        source.map { UiState.Success(it) }.catch { emit(UiState.Error(it.message ?: "خطأ")) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
+        source.map { UiState.Success(it) as UiState<List<InstallmentPlan>> }.catch { emit(UiState.Error(it.message ?: "خطأ") as UiState<List<InstallmentPlan>>) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading as UiState<List<InstallmentPlan>>)
 
     fun selectCard(cardId: String) { _cardId.value = cardId }
 

@@ -22,9 +22,9 @@ class SchedViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val uiState: StateFlow<UiState<List<SchedItem>>> = repository.getAll()
-        .map { UiState.Success(it) }
-        .catch { emit(UiState.Error(it.message ?: "خطأ")) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
+        .map { UiState.Success(it) as UiState<List<SchedItem>> }
+        .catch { emit(UiState.Error(it.message ?: "خطأ") as UiState<List<SchedItem>>) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading as UiState<List<SchedItem>>)
 
     val dueItems: StateFlow<List<SchedItem>> = repository.getAll()
         .map { list ->

@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.amr.floosy.app-mergeDebugResources-58:/values-v29/values-v29.xml",
+            "outputFile": "com.amr.floosy.app-mergeDebugResources-67:/values-v29/values-v29.xml",
             "map": [
                 {
-                    "source": "/home/administrator/.gradle/caches/8.11.1/transforms/52a863340145a19909fbf20ed2e58c90/transformed/core-splashscreen-1.0.1/res/values-v29/values-v29.xml",
+                    "source": "/home/administrator/.gradle/caches/8.11.1/transforms/d4855956826d9365e4f993e67582db9a/transformed/core-splashscreen-1.0.1/res/values-v29/values-v29.xml",
                     "from": {
                         "startLines": "2,7",
                         "startColumns": "4,4",

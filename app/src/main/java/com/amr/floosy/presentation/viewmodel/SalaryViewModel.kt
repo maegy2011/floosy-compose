@@ -23,9 +23,9 @@ class SalaryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val uiState: StateFlow<UiState<List<SalaryPost>>> = repository.getAll()
-        .map { UiState.Success(it) }
-        .catch { emit(UiState.Error(it.message ?: "خطأ")) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
+        .map { UiState.Success(it) as UiState<List<SalaryPost>> }
+        .catch { emit(UiState.Error(it.message ?: "خطأ") as UiState<List<SalaryPost>>) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading as UiState<List<SalaryPost>>)
 
     fun addOrUpdate(post: SalaryPost) {
         viewModelScope.launch {

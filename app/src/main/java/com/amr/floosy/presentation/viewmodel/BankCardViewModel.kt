@@ -27,9 +27,9 @@ class BankCardViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val uiState: StateFlow<UiState<List<BankCard>>> = repository.getAll()
-        .map { UiState.Success(it) }
-        .catch { emit(UiState.Error(it.message ?: "خطأ")) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
+        .map { UiState.Success(it) as UiState<List<BankCard>> }
+        .catch { emit(UiState.Error(it.message ?: "خطأ") as UiState<List<BankCard>>) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading as UiState<List<BankCard>>)
 
     private val _selectedCard = MutableStateFlow<BankCard?>(null)
     val selectedCard: StateFlow<BankCard?> = _selectedCard.asStateFlow()

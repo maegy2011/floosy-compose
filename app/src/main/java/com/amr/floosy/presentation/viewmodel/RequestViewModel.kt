@@ -25,9 +25,9 @@ class RequestViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val templatesUiState: StateFlow<UiState<List<RequestTemplate>>> = templateRepository.getAll()
-        .map { UiState.Success(it) }
-        .catch { emit(UiState.Error(it.message ?: "خطأ")) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
+        .map { UiState.Success(it) as UiState<List<RequestTemplate>> }
+        .catch { emit(UiState.Error(it.message ?: "خطأ") as UiState<List<RequestTemplate>>) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading as UiState<List<RequestTemplate>>)
 
     val min: StateFlow<RequestMin?> = minRepository.get()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)

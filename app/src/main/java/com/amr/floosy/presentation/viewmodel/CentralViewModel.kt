@@ -34,9 +34,9 @@ class CentralViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val uiState: StateFlow<UiState<List<CentralCard>>> = cardRepository.getAll()
-        .map { UiState.Success(it) }
-        .catch { emit(UiState.Error(it.message ?: "خطأ")) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
+        .map { UiState.Success(it) as UiState<List<CentralCard>> }
+        .catch { emit(UiState.Error(it.message ?: "خطأ") as UiState<List<CentralCard>>) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading as UiState<List<CentralCard>>)
 
     private val _selectedCardId = MutableStateFlow<String?>(null)
     val selectedCardId: StateFlow<String?> = _selectedCardId.asStateFlow()

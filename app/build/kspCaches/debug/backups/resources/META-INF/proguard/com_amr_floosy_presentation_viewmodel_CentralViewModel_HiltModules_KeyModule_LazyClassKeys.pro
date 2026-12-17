@@ -1,0 +1,1 @@
+-keep,allowobfuscation,allowshrinking class com.amr.floosy.presentation.viewmodel.CentralViewModel
