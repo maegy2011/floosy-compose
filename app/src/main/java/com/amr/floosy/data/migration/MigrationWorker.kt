@@ -32,7 +32,7 @@ class MigrationWorker(
             setProgress(workDataOf("progress" to 0))
             showNotification("جاري ترحيل البيانات...", 0)
 
-            val entryPoint = dagger.hilt.EntryPointAccessors.fromApplication(
+            val entryPoint = dagger.hilt.android.EntryPointAccessors.fromApplication(
                 applicationContext,
                 MigrationEntryPoint::class.java
             )
