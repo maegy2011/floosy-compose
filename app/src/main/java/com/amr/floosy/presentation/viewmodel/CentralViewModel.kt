@@ -1,0 +1,92 @@
+package com.amr.floosy.presentation.viewmodel
+
+import com.amr.floosy.domain.model.CentralCard
+import com.amr.floosy.domain.model.CentralManual
+import com.amr.floosy.domain.model.CentralRule
+import com.amr.floosy.domain.repository.CentralCardRepository
+import com.amr.floosy.domain.repository.CentralManualRepository
+import com.amr.floosy.domain.repository.CentralRuleRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+
+@HiltViewModel
+class CentralViewModel @Inject constructor(
+    private val cardRepository: CentralCardRepository,
+    private val ruleRepository: CentralRuleRepository,
+    private val manualRepository: CentralManualRepository
+) : ViewModel() {
+
+    val cards: StateFlow<List<CentralCard>> = cardRepository.getAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val uiState: StateFlow<UiState<List<CentralCard>>> = cardRepository.getAll()
+        .map { UiState.Success(it) }
+        .catch { emit(UiState.Error(it.message ?: "خطأ")) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
+
+    private val _selectedCardId = MutableStateFlow<String?>(null)
+    val selectedCardId: StateFlow<String?> = _selectedCardId.asStateFlow()
+
+    val selectedCard: StateFlow<CentralCard?> = _selectedCardId.flatMapLatest { id ->
+        if (id.isNullOrBlank()) flowOf(null) else cardRepository.getAll().map { list -> list.firstOrNull { it.id == id } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val rules: StateFlow<List<CentralRule>> = _selectedCardId.flatMapLatest { id ->
+        if (id.isNullOrBlank()) flowOf(emptyList()) else ruleRepository.getByCard(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val manuals: StateFlow<List<CentralManual>> = _selectedCardId.flatMapLatest { id ->
+        if (id.isNullOrBlank()) flowOf(emptyList()) else manualRepository.getByCard(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val balance: StateFlow<Double> = manuals.map { list -> list.sumOf { it.amount } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    fun selectCard(id: String) { _selectedCardId.value = id }
+
+    fun addCard(card: CentralCard) {
+        viewModelScope.launch { runCatching { cardRepository.insert(card) } }
+    }
+
+    fun updateCard(card: CentralCard) {
+        viewModelScope.launch { runCatching { cardRepository.update(card) } }
+    }
+
+    fun deleteCard(id: String) {
+        viewModelScope.launch { runCatching { cardRepository.deleteById(id) } }
+    }
+
+    fun addRule(rule: CentralRule) {
+        viewModelScope.launch { runCatching { ruleRepository.insert(rule) } }
+    }
+
+    fun deleteRule(id: String) {
+        viewModelScope.launch { runCatching { ruleRepository.deleteById(id) } }
+    }
+
+    fun addManual(manual: CentralManual) {
+        viewModelScope.launch { runCatching { manualRepository.insert(manual) } }
+    }
+
+    fun deleteManual(id: Long) {
+        viewModelScope.launch { runCatching { manualRepository.deleteById(id) } }
+    }
+
+    suspend fun calculateBalance(cardId: String): Double {
+        return manualRepository.getByCard(cardId).first().sumOf { it.amount }
+    }
+}

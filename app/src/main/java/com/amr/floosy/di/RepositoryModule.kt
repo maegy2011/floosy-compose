@@ -1,0 +1,51 @@
+package com.amr.floosy.di
+
+import com.amr.floosy.data.repository.AdminFeeRepositoryImpl
+import com.amr.floosy.data.repository.BankCardRepositoryImpl
+import com.amr.floosy.data.repository.BankMovementRepositoryImpl
+import com.amr.floosy.data.repository.CentralCardRepositoryImpl
+import com.amr.floosy.data.repository.CentralManualRepositoryImpl
+import com.amr.floosy.data.repository.CentralRuleRepositoryImpl
+import com.amr.floosy.data.repository.InstallmentPlanRepositoryImpl
+import com.amr.floosy.data.repository.RequestMinRepositoryImpl
+import com.amr.floosy.data.repository.RequestTemplateRepositoryImpl
+import com.amr.floosy.data.repository.SalaryPostRepositoryImpl
+import com.amr.floosy.data.repository.SchedItemRepositoryImpl
+import com.amr.floosy.data.repository.TransferFeeRepositoryImpl
+import com.amr.floosy.data.repository.VisaCardRepositoryImpl
+import com.amr.floosy.domain.repository.AdminFeeRepository
+import com.amr.floosy.domain.repository.BankCardRepository
+import com.amr.floosy.domain.repository.BankMovementRepository
+import com.amr.floosy.domain.repository.CentralCardRepository
+import com.amr.floosy.domain.repository.CentralManualRepository
+import com.amr.floosy.domain.repository.CentralRuleRepository
+import com.amr.floosy.domain.repository.InstallmentPlanRepository
+import com.amr.floosy.domain.repository.RequestMinRepository
+import com.amr.floosy.domain.repository.RequestTemplateRepository
+import com.amr.floosy.domain.repository.SalaryPostRepository
+import com.amr.floosy.domain.repository.SchedItemRepository
+import com.amr.floosy.domain.repository.TransferFeeRepository
+import com.amr.floosy.domain.repository.VisaCardRepository
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class RepositoryModule {
+    @Binds @Singleton abstract fun bindBankCard(impl: BankCardRepositoryImpl): BankCardRepository
+    @Binds @Singleton abstract fun bindBankMovement(impl: BankMovementRepositoryImpl): BankMovementRepository
+    @Binds @Singleton abstract fun bindVisaCard(impl: VisaCardRepositoryImpl): VisaCardRepository
+    @Binds @Singleton abstract fun bindInstallmentPlan(impl: InstallmentPlanRepositoryImpl): InstallmentPlanRepository
+    @Binds @Singleton abstract fun bindSalaryPost(impl: SalaryPostRepositoryImpl): SalaryPostRepository
+    @Binds @Singleton abstract fun bindSchedItem(impl: SchedItemRepositoryImpl): SchedItemRepository
+    @Binds @Singleton abstract fun bindRequestTemplate(impl: RequestTemplateRepositoryImpl): RequestTemplateRepository
+    @Binds @Singleton abstract fun bindRequestMin(impl: RequestMinRepositoryImpl): RequestMinRepository
+    @Binds @Singleton abstract fun bindTransferFee(impl: TransferFeeRepositoryImpl): TransferFeeRepository
+    @Binds @Singleton abstract fun bindAdminFee(impl: AdminFeeRepositoryImpl): AdminFeeRepository
+    @Binds @Singleton abstract fun bindCentralCard(impl: CentralCardRepositoryImpl): CentralCardRepository
+    @Binds @Singleton abstract fun bindCentralRule(impl: CentralRuleRepositoryImpl): CentralRuleRepository
+    @Binds @Singleton abstract fun bindCentralManual(impl: CentralManualRepositoryImpl): CentralManualRepository
+}
