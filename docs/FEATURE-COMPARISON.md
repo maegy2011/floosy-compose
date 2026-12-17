@@ -1,104 +1,108 @@
-# Floosy — Before vs After Upgrade (screens, features, functions)
+# Floosy — Before vs After Upgrade (screens, features, functions) — rounds 0 → 8
 
-Date: 2026-12-17 · verified from source (no gradle run on host; CI is the compile gate)
+Date: 2026-12-17 · Source-verified audit (no gradle run on host; build paused on request)
 
 ## Sources
 - **Before (legacy Java):** `/home/administrator/.openclaw/workspace-guest/projects/floosy-app` — v1.1.341 (`versionCode 341`), 136 `.java`, ~19,936 lines, 12 Activities + 1 BroadcastReceiver, SharedPreferences stores.
-- **After (Kotlin/Compose):** `/home/administrator/.openclaw/workspace/projects/floosy-compose` — v2.0.0 (`versionCode 123`), ~125 `.kt`, 20 nav destinations, Room v4 (22 entities) + DataStore settings, Hilt DI.
+- **After (Kotlin/Compose):** `/home/administrator/.openclaw/workspace/projects/floosy-compose` — v2.0.0 (`versionCode 123`), 167 `.kt`, ~19,966 lines, 26 nav routes in 14 screen packages, Room v4 (22 entities / 22 DAOs), Hilt DI, DataStore settings, 9 pure engines, 14 JUnit test files.
 
-Legend: ✅ restored · 🟡 partially restored · ❌ not restored.
+Legend: ✅ restored · 🟡 partial · ❌ not restored.
 
-## 1) Screens (before → after)
+## 1) Round-by-round log
+
+| Round | Scope | Delivered | Screens / files |
+|---|---|---|---|
+| **0** | Initial Kotlin/Compose migration | Scaffold (theme, nav, MainActivity, Hilt, Room), 13 entities + DAOs + repos, 7 ViewModels, base screens, `MigrationManager` + `LegacyParsers` + `MigrationWorker`, CI workflows | `presentation/*`, `data/*`, `.github/workflows/*` |
+| **1** | Core features | New entities/repos (SmsRule, NearMiss, BalanceAlert, HomeTile, Opening, SmsIgnore) + DB v2 + `AppPreferences`; SMS reader/cutoff/perm/matcher/receiver + notifications; `BackupManager` + BackupScreen + SettingsScreen (theme, perms, backup); `InstallmentEngine` + installments/salary screens; Home hero + sections grid + add service; SMS rules / balance alerts screens; Navigation wiring | `data/sms/*`, `data/notification/*`, `data/backup/*`, `data/settings/*`, `domain/engine/InstallmentEngine.kt`, `screens/home`, `screens/installments`, `screens/salary`, `screens/settings`, `screens/sms` |
+| **2** | Screens parity | `CentralEngine` + CentralScreen (month nav, totals, rules, manuals, opening) + CentralCardEditor; cards/visa editors with photo picker + crop, fees (Admin/Transfer), rules links, BankAhliScreen; Splash screen; PageColors + PageColorsScreen + theme follows stored darkTheme; Requests/RequestSettings (templates, threshold, sched) + RequestEngine; PageColors route; Sched engine | `screens/central`, `screens/bankcards`, `screens/visacards`, `screens/bankahli`, `screens/splash`, `screens/requests`, `theme/PageColors.kt`, `screens/settings/PageColorsScreen.kt` |
+| **3** | Home mgmt & more SMS screens | Home tile edit mode (delete/reorder/rename/icon chooser), `TileIcons`, `IconPageScreen`, 15 `ic_new_*` drawables, tile badge; `VisaMonthsScreen` + `VisaMonthViewModel` + `VisaMonthEngine`; `SmsClassifyScreen`; `NearMissScreen`, `SmsIgnoreScreen`, `CardOpeningSection`; routes | `screens/home`, `screens/iconpage`, `screens/visacards/VisaMonthsScreen.kt`, `screens/settings/SmsClassifyScreen.kt`, `screens/sms/NearMissScreen.kt`, `screens/sms/SmsIgnoreScreen.kt`, `screens/bankcards/CardOpeningSection.kt` |
+| **4** | Near-miss capture, templates, bank template, page settings, badges | `SmsRuleMatcher` near-miss + preview + `RuleTemplateEngine`; `SmsReceiver` records near misses; `BankTemplateScreen`; `PageSettingsScreen` (hub); `BadgeEngine` + `BadgeViewModel`; `SmsRulesScreen` live preview + auto-template | `data/sms/SmsRuleMatcher.kt`, `data/sms/SmsReceiver.kt`, `domain/engine/RuleTemplateEngine.kt`, `domain/engine/BadgeEngine.kt`, `screens/banktemplate`, `screens/pagesettings` |
+| **5** | Op modes, scheduled worker, card deck | `OpLineEngine` + `OpModeViewModel` + `OpLineMenu` (view/count/hide per row); DB v3 (`op_modes`, `op_months`); `SchedNotifyEngine` + `SchedWorker` (WorkManager 15m) wired in `FloosyApp`; channels; `CardDeck`, `MonthCapsule`, `FoldViewModel`; hero uses CardDeck; visa months use MonthCapsule | `domain/engine/OpLineEngine.kt`, `presentation/components/OpLineMenu.kt`, `data/notification/SchedWorker.kt`, `presentation/components/CardDeck.kt`, `MonthCapsule.kt`, `presentation/viewmodel/FoldViewModel.kt` |
+| **6** | Backup images, crop studio, OpMonth/fold/pagination | Backup images base64 + optional SMS export; `CropStudio` (rotate/flip/zoom/tint/aspect) + `CropBitmapOps`; `OpMonthViewModel` + month override UI in visa months; fold state wired in BankAhli/BankTemplate; pagination 20/page in CardDetail | `data/backup/BackupManager.kt`, `presentation/components/CropStudio.kt`, `CropBitmapOps.kt`, `CardPhoto.kt`, `presentation/viewmodel/OpMonthViewModel.kt` |
+| **7** | Salary notes, BankAhli SMS engine | SalaryNote entity/repo (DB v4) + `SalaryNoteDialog` + SalaryScreen note; `BankAhliEngine` (SMS ops, rules, prepaid, debt, fees, installments) + `BankAhliViewModel` flows + `BankAhliOpsSection` inserted in BankAhliScreen | `domain/engine/BankAhliEngine.kt`, `presentation/viewmodel/BankCardViewModel.kt`, `screens/bankahli/BankAhliOpsSection.kt`, `screens/salary/SalaryNoteDialog.kt` |
+| **8** | Bank clone + backup scopes | New-bank clone (`addTile` BANK → refId `bank_…` + Debit BankCard), custom bank tile routes to `bank_template/{refId}`; `BackupScope` enum (10 scopes) + scope-aware export/import + chips in BackupScreen | `presentation/viewmodel/HomeViewModel.kt`, `screens/home/HomeScreen.kt`, `data/backup/BackupModels.kt`, `BackupManager.kt`, `screens/settings/BackupScreen.kt` |
+
+## 2) Screens (before → after)
 
 | # | Before (Activity) | After (Compose) | Status |
 |---|---|---|---|
-| 1 | `SplashActivity` | `screens/splash/SplashScreen.kt` (start destination, splash_full image, 1.2s) | ✅ |
-| 2 | `MainActivity` (hero card deck, 3-col sections grid, add service, badges, signature) | `screens/home/HomeScreen.kt` + `HomeViewModel` — hero with `CardDeck` swipe + dots, 3-col tiles with PNG logos, edit mode (delete/reorder/rename/icon), `IconPicker`, badge on request tile, add service (new bank clone → `bank_template/{refId}`), signature | ✅ |
-| 3 | `BankAhliActivity` (balances + ops + rules + fees + prepaid) | `screens/bankahli/BankAhliScreen.kt` + `BankAhliOpsSection` + `BankAhliEngine` (SMS ops, prepaid, debt, fees, installments) | ✅ |
-| 4 | `CentralBankActivity` (monthly table, month nav, salary, rules, manual, opening) | `screens/central/CentralScreen.kt` + `CentralEngine` | ✅ |
-| 5 | `CentralSettingsActivity` | settings card inside `CentralScreen` (opening balance + start date) | ✅ |
-| 6 | `SettingsActivity` | `screens/settings/SettingsScreen.kt` + `BackupScreen` + `PageColorsScreen` + `SmsClassifyScreen` | ✅ |
-| 7 | `PageSettingsActivity` (per-page settings) | `screens/pagesettings/PageSettingsScreen.kt` (hub: page color, cards, shortcuts) + per-feature editors | 🟡 hub-level |
-| 8 | `CropStudioActivity` (rotate/crop/save) | `components/CropStudio.kt` + `CropBitmapOps.kt` + `CardPhoto.kt` (rotate, flip, zoom, tint, aspect) | ✅ |
-| 9 | `IconPageActivity` | `screens/iconpage/IconPageScreen.kt` (route `icon_page/{iconKey}`) | ✅ |
-| 10 | `RequestActivity` (threshold alerts) | `screens/requests/RequestsScreen.kt` | ✅ |
-| 11 | `RequestSettingsActivity` (templates, threshold, schedules) | `screens/requests/RequestSettingsScreen.kt` | ✅ |
-| 12 | `BankTemplateActivity` (clone of ahli per bank) | `screens/banktemplate/BankTemplateScreen.kt` (route `bank_template/{bankId}`) | ✅ |
-| 13 | `SmsAlertReceiver` (BroadcastReceiver) | `data/sms/SmsReceiver.kt` (+ near-miss capture) | ✅ |
+| 1 | `SplashActivity` | `screens/splash/SplashScreen.kt` (start destination) | ✅ |
+| 2 | `MainActivity` | `screens/home/HomeScreen.kt` — CardDeck hero, dots, 3-col tiles, edit mode, badge, add service (bank clone), signature | ✅ |
+| 3 | `BankAhliActivity` | `screens/bankahli/BankAhliScreen.kt` + `BankAhliOpsSection` + `BankAhliEngine` | ✅ |
+| 4 | `CentralBankActivity` | `screens/central/CentralScreen.kt` + `CentralEngine` | ✅ |
+| 5 | `CentralSettingsActivity` | settings card in CentralScreen (opening/start) | ✅ |
+| 6 | `SettingsActivity` | `SettingsScreen` + `BackupScreen` + `PageColorsScreen` + `SmsClassifyScreen` | ✅ |
+| 7 | `PageSettingsActivity` | `PageSettingsScreen` hub + distributed editors | 🟡 hub-level |
+| 8 | `CropStudioActivity` | `CropStudio.kt` + `CropBitmapOps.kt` + `CardPhoto.kt` | ✅ |
+| 9 | `IconPageActivity` | `IconPageScreen` (`icon_page/{iconKey}`) | ✅ |
+| 10 | `RequestActivity` | `RequestsScreen` + `RequestEngine` | ✅ |
+| 11 | `RequestSettingsActivity` | `RequestSettingsScreen` | ✅ |
+| 12 | `BankTemplateActivity` | `BankTemplateScreen` (`bank_template/{bankId}`) | ✅ |
+| 13 | `SmsAlertReceiver` | `data/sms/SmsReceiver.kt` (+ near-miss capture) | ✅ |
 
-Compose-only destinations added for parity: `card_detail/{id}`, `card_editor/{id}`, `visa_card_editor/{id}`, `central_editor/{id}`, `sms_rules/{cardId}`, `balance_alerts`, `near_miss`, `sms_ignore`, `sms_classify`, `visa_months/{cardId}`, `backup`, `page_colors`, `page_settings/{pageKey}`, `icon_page/{iconKey}`, `bank_template/{bankId}`, `request_settings`.
+Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_editor/{id}`, `central_editor/{id}`, `sms_rules/{cardId}`, `balance_alerts`, `near_miss`, `sms_ignore`, `sms_classify`, `visa_months/{cardId}`, `backup`, `page_colors`, `page_settings/{pageKey}`, `icon_page/{iconKey}`, `bank_template/{bankId}`, `request_settings` (26 routes total).
 
-## 2) Functional areas
+## 3) Features / functions (before → after)
 
 | Area | Before (Java) | After (Kotlin) | Status |
 |---|---|---|---|
-| Home grid model | HomeGridStore/Render/Ui/Shapes, CircleTile, AddServiceSheet, TileDrag/Move/Lift/Delete/Purge | HomeTile entity+repo, `HomeViewModel` (defaultTiles/seed, add/delete/move/rename/setIcon), `TileIcons`, `HomeScreen` edit mode | ✅ |
-| Hero gallery | BankCardGallery, CardDeckView/Cache/Motion, CardMonthCapsule, CardTextStore, VisaMonthStore, GalleryDots | `CardDeck.kt` (drag/parallax/fling/wrap) + `CardGallery.kt` + dots in HomeScreen | ✅ (no VisaMonth persisted store) |
-| SMS reading | SmsReader, SmsCutoff, SmsPerm | `data/sms/SmsReader.kt`, `SmsCutoff.kt`, `SmsPerm.kt` | ✅ |
-| SMS rules | RulesCardStore, RuleNear, RulePreview, RulesCardAdd/Edit/Ui, NearMissStore | `SmsRuleMatcher` (+ nearScore/isNearMiss/previewNearCount), `SmsRule` entity/repo, `SmsRulesScreen` with live preview + auto template, `RuleTemplateEngine`, `NearMissScreen` | ✅ |
-| Balance alerts | BalanceAlertsStore/Form/Ui/View, BalanceAmountRow | `BalanceAlert` entity/repo, `BalanceAlertViewModel`, `BalanceAlertsScreen`, receiver check | ✅ |
-| Notifications | RequestNotify, channels | `FloosyNotifications` (sms/balance/request/sched channels), `SchedWorker` (WorkManager 15m) + `SchedNotifyEngine`, `FloosyApp` enqueue | ✅ |
-| Installments | InstallmentStore, InstallmentEngine, Installment*Ui | `InstallmentEngine` (30 tests), `InstallmentViewModel` (auto-settle), `InstallmentsScreen`, `InstallmentEditorScreen` | ✅ |
-| Salary | SalaryStore, SalaryTableUi/Bar, SalaryCardUi, SalaryNotePop, CentralSalary | `SalaryViewModel`, `SalaryScreen` (month nav/totals/posts), `SalaryNoteDialog` + `SalaryNote` entity/repo (DB v4) | ✅ |
-| Central bank | CentralStore, CentralSalary, CentralMatch, CentralMan*Ui, CentralSingleUi, CentralSettingsActivity, OpeningStore | `CentralEngine` (25 tests), `CentralViewModel`, `CentralScreen`, `CentralCardEditorScreen`, `Opening` entity/repo | ✅ |
-| Backup / restore | BackupHelper, BackupScope*, BackupCardUi | `BackupManager` (19 tables + prefs + images base64 + optional SMS export + 10 scopes) + `BackupScreen` (scope chips) | ✅ |
-| Settings / theme | SettingsActivity, PageColors, UiTheme | `SettingsScreen`, `AppPreferences` (DataStore: darkTheme/pageColors/onboarded), `PageColors.kt`, `PageColorsScreen`, `FloosyTheme` reads stored darkTheme | ✅ |
-| Card photo / crop | CropStudioActivity/Bar, CropBitmaps, CropSaver, ColorWheelView, EditPhotoActivity | `CropStudio.kt` (rotate/flip/zoom/tint/aspect), `CropBitmapOps.kt`, `CardPhoto.kt`, `CardImageStore` | ✅ |
-| Card fees | AdminFeeStore, TransferFeeStore, BankFeesUi, BankTransferFeeUi | `AdminFee`/`TransferFee` entities+repos, `FeeEditors.kt` (AdminFeeSection, TransferFeeSection) | ✅ |
-| Bank cards / Visa | BankCardsStore, VisaCardsStore, BankTileStore, BankCloneStore, BankTilePrefs | `BankCard`/`VisaCard` entity+repo, screens + rich editors (photo, periodStart DatePicker, accountType dropdown), `CardOpeningSection`, `BankAhliEngine` (SMS ops), bank clone flow (r8) | ✅ |
-| Visa monthly statements | VisaMonthStore, VisaMonth UI | `VisaMonthEngine` (~38 tests), `VisaMonthViewModel`, `VisaMonthsScreen` (+ OpMonth move/month override, MonthCapsule) | ✅ (live from SMS; no persisted month table) |
-| Requests / min / schedules | RequestStore, RequestMinStore, RequestMatch, RequestLoader, RequestBadge, RequestCardView, SchedStore | `RequestEngine` (12 tests), `RequestViewModel` (alerts from SmsReader × templates, ignore), `SchedViewModel` (due items), `RequestSettingsScreen`, `RequestsScreen`, `SchedWorker` | ✅ |
-| Op mode / month override | OpModeStore, OpMonthStore, OpTableUi, UiPager | `OpLineEngine` + `OpModeViewModel` + `OpLineMenu` + `OpMonthViewModel`; DB v3 (`op_modes`, `op_months`); pagination 20/page | ✅ |
-| Fold state | FoldState | `FoldViewModel` (`floosy_ui` fold_<id> keys) + `rememberFoldState` wired in BankAhli/BankTemplate | ✅ |
-| Badges | RequestBadge, RequestLoader counts | `BadgeEngine` + `BadgeViewModel` (home request tile badge) + `FloosyNotifications.notifyRequest` | ✅ (no launcher shortcut badge) |
-| SMS classify table | SettingsActivity sender table | `SmsClassifyScreen` (via `VisaMonthEngine.senderCounts`) | ✅ |
-| SMS ignore | RequestMatch ignore keys | `SmsIgnore` entity/repo + `SmsIgnoreScreen` | ✅ |
-| Opening balances | OpeningStore (central + per-card) | `Opening` entity/repo; central card + `CardOpeningSection` per card | ✅ |
-| Migration | (shared prefs → itself) | `MigrationManager` + `LegacyParsers` + `MigrationWorker` (reads old prefs into Room once) | ✅ (Compose-only) |
-| Icons / IconKit | IconKit (getIdentifier fallback), 15 `ic_new_*` | copied `ic_new_*.xml` + `TileIcons` map + `IconPageScreen` | ✅ |
-| Navigation helper | SmartBack | `navController.popBackStack()` | ✅ |
+| Home grid | HomeGridStore/Render/Ui/Shapes, CircleTile, AddServiceSheet, TileDrag/Move/Lift/Delete/Purge | HomeTile entity+repo; HomeViewModel add/delete/move/rename/setIcon; edit mode; TileIcons; icon picker | ✅ |
+| Bank clone | BankCloneStore, BankTileStore, BankTilePrefs | add SERVICE bank → refId + Debit card; route to bank_template | ✅ |
+| Hero deck | BankCardGallery, CardDeckView/Cache/Motion, CardMonthCapsule, GalleryDots | CardDeck (drag/fling/wrap), CardGallery, dots, MonthCapsule | ✅ |
+| SMS reading | SmsReader, SmsCutoff, SmsPerm | SmsReader, SmsCutoff, SmsPerm | ✅ |
+| SMS rules | RulesCardStore, RuleNear, RulePreview, RulesCardAdd/Edit/Ui, NearMissStore | SmsRuleMatcher (+nearScore/isNearMiss/preview), SmsRule entity/repo, SmsRulesScreen (preview + auto template), RuleTemplateEngine, NearMissScreen, receiver capture | ✅ |
+| Balance alerts | BalanceAlertsStore/Form/Ui/View | BalanceAlert entity/repo + screen + receiver check | ✅ |
+| Notifications | RequestNotify, channels | FloosyNotifications (4 channels), SchedNotifyEngine + SchedWorker (15m), FloosyApp enqueue | ✅ |
+| Installments | InstallmentStore, InstallmentEngine, Installment*Ui | InstallmentEngine (30 tests), VM auto-settle, InstallmentsScreen, InstallmentEditorScreen | ✅ |
+| Salary | SalaryStore, SalaryTableUi/Bar, SalaryCardUi, SalaryNotePop, CentralSalary | SalaryViewModel, SalaryScreen, SalaryNote entity/repo + SalaryNoteDialog | ✅ |
+| Central | CentralStore, CentralSalary, CentralMatch, CentralMan*Ui, CentralSingleUi, CentralSettings, OpeningStore | CentralEngine (25 tests), CentralViewModel, CentralScreen, CentralCardEditorScreen, Opening entity/repo | ✅ |
+| Backup | BackupHelper, BackupScope*, BackupCardUi | BackupManager (19 tables + prefs + images + SMS + 10 scopes) + BackupScreen | ✅ |
+| Settings / theme | SettingsActivity, PageColors, UiTheme | SettingsScreen, AppPreferences, PageColors, PageColorsScreen, FloosyTheme reads darkTheme | ✅ |
+| Photo / crop | CropStudio*, CropBitmaps, CropSaver, ColorWheelView, EditPhoto | CropStudio (rotate/flip/zoom/tint/aspect), CropBitmapOps, CardPhoto, CardImageStore | ✅ |
+| Fees | AdminFeeStore, TransferFeeStore, BankFeesUi, BankTransferFeeUi | AdminFee/TransferFee entities+repos, FeeEditors (AdminFeeSection, TransferFeeSection) | ✅ |
+| Cards | BankCardsStore, VisaCardsStore | BankCard/VisaCard entity+repo, list/detail/editor (photo, periodStart, accountType), CardOpeningSection | ✅ |
+| Visa months | VisaMonthStore | VisaMonthEngine (38 tests), VisaMonthViewModel, VisaMonthsScreen + OpMonth override | ✅ (live from SMS) |
+| Requests | RequestStore, RequestMinStore, RequestMatch, RequestLoader, RequestBadge, RequestCardView, SchedStore | RequestEngine (12 tests), RequestViewModel alerts (SmsReader × templates), SchedViewModel due items, screens, SchedWorker | ✅ |
+| Op mode / month | OpModeStore, OpMonthStore, OpTableUi, UiPager | OpLineEngine, OpModeViewModel, OpLineMenu, OpMonthViewModel, DB v3, pagination 20/page | ✅ |
+| Fold state | FoldState | FoldViewModel (legacy `floosy_ui` keys) + rememberFoldState | ✅ |
+| Badges | RequestBadge, RequestLoader counts | BadgeEngine + BadgeViewModel (home request tile) + notifyRequest | ✅ (no launcher shortcut badge) |
+| SMS classify | SettingsActivity sender table | SmsClassifyScreen | ✅ |
+| SMS ignore | RequestMatch ignore keys | SmsIgnore entity/repo + SmsIgnoreScreen | ✅ |
+| Openings | OpeningStore | Opening entity/repo + central card + CardOpeningSection | ✅ |
+| Bank SMS ops | BankAhliActivity.computeData | BankAhliEngine + BankAhliViewModel flows + BankAhliOpsSection | ✅ |
+| Migration | — | MigrationManager + LegacyParsers + MigrationWorker | ✅ (Compose-only) |
+| Icons | IconKit, 15 ic_new_* | copied drawables + TileIcons + IconPageScreen | ✅ |
+| Nav helper | SmartBack | navController.popBackStack | ✅ |
 
-## 3) Data layer (SharedPreferences store → Room/DataStore)
+## 4) Data layer (legacy store → Room / DataStore)
 
 | Legacy store | Kotlin |
 |---|---|
-| BankCardsStore (cards + movements + rules + fee links) | `BankCardEntity`, `BankMovementEntity`, `SmsRuleEntity`, `AdminFeeEntity`, `TransferFeeEntity` |
-| VisaCardsStore | `VisaCardEntity` |
-| InstallmentStore / InstallmentPosted | `InstallmentPlanEntity` |
-| SalaryStore + CentralSalary notes | `SalaryPostEntity` + `SalaryNoteEntity` (r7) |
-| SchedStore | `SchedItemEntity` |
-| RequestStore / RequestMinStore | `RequestTemplateEntity` / `RequestMinEntity` |
-| CentralStore (cards/rules/manuals) | `CentralCardEntity`, `CentralRuleEntity`, `CentralManualEntity` |
-| RulesCardStore / NearMissStore | `SmsRuleEntity` / `NearMissEntity` |
-| BalanceAlertsStore | `BalanceAlertEntity` |
-| HomeGridStore | `HomeTileEntity` |
-| OpeningStore | `OpeningEntity` |
-| RequestMatch ignore keys | `SmsIgnoreEntity` |
-| OpModeStore / OpMonthStore | `OpModeEntity` / `OpMonthEntity` (v3) |
-| PageColors / theme flags | `AppPreferences` DataStore (`floosy_settings`) |
-| FoldState | `FoldViewModel` → legacy `floosy_ui` SharedPreferences (same keys) |
-| Images (`filesDir`) | unchanged (`BankCard.image` / `HomeTile.iconPath`); backup base64 (r6) |
+| BankCardsStore (cards, movements, rules, fees links) | BankCardEntity, BankMovementEntity, SmsRuleEntity, AdminFeeEntity, TransferFeeEntity |
+| VisaCardsStore | VisaCardEntity |
+| InstallmentStore / Posted | InstallmentPlanEntity |
+| SalaryStore + CentralSalary notes | SalaryPostEntity + SalaryNoteEntity (v4) |
+| SchedStore | SchedItemEntity |
+| RequestStore / RequestMinStore | RequestTemplateEntity / RequestMinEntity |
+| CentralStore | CentralCardEntity, CentralRuleEntity, CentralManualEntity |
+| RulesCardStore / NearMissStore | SmsRuleEntity / NearMissEntity |
+| BalanceAlertsStore | BalanceAlertEntity |
+| HomeGridStore | HomeTileEntity |
+| OpeningStore | OpeningEntity |
+| RequestMatch ignores | SmsIgnoreEntity |
+| OpModeStore / OpMonthStore | OpModeEntity / OpMonthEntity (v3) |
+| PageColors / theme flags | AppPreferences DataStore |
+| FoldState | FoldViewModel → legacy `floosy_ui` SharedPreferences |
+| images (filesDir) | unchanged + backup base64 (r6) |
 
-DB version: **4** (migrations 1→2, 2→3, 3→4).
-
-## 4) Numbers
-
-| Metric | Before | After |
-|---|---|---|
-| Source files | 136 `.java` | ~125 `.kt` |
-| Source lines | 19,936 | ~16,000 |
-| Screens (Activities / nav routes) | 12 Activities | 20 routes |
-| Entities / DAOs | — | 22 entities (Room v4) |
-| Engines (pure, JVM-testable) | — | 9 (`InstallmentEngine`, `CentralEngine`, `VisaMonthEngine`, `RequestEngine`, `RuleTemplateEngine`, `BadgeEngine`, `OpLineEngine`, `SchedNotifyEngine`, `BankAhliEngine`) |
-| Unit test files | Paparazzi snapshots (31) | 12+ JUnit4 files |
-| DI | none | Hilt (modules + EntryPoints in receivers/worker) |
+DB version **4** (migrations 1→2, 2→3, 3→4).
 
 ## 5) Still missing / differs
 
-1. `CardTextStore` — legacy per-card text lines (bank name / last-4 / available balance) are computed in UI now, not a separate store.
-2. Launcher app-icon badge (`RequestBadge` ShortcutBadger-style) — only notification badges.
-3. Visa monthly statements computed live from SMS (no persisted months table like legacy VisaMonthStore).
-4. `PageSettingsActivity` deep per-page editing is spread across screens (PageSettingsScreen is a hub).
-5. Some legacy micro-helpers (`UiKit`, `UiPager`, `UiToast`, `Symbols`) are replaced by inline Compose equivalents.
-6. Legacy `InstallmentPosted` store is synthesized from `plan.posted` (no separate posted table).
-7. Debt template reads legacy `dbt_<cardId>` SharedPreferences (no Kotlin repository).
+1. `CardTextStore` — per-card text lines computed in UI, not a separate store.
+2. Launcher app-icon badge (ShortcutBadger-style) — notification badges only.
+3. Visa monthly statements live from SMS (no persisted month table).
+4. `PageSettingsActivity` deep editing is distributed (hub screen exists).
+5. Legacy micro-helpers (UiKit/UiPager/UiToast/Symbols) replaced by inline Compose code.
+6. `InstallmentPosted` synthesized from `plan.posted` (no posted table).
+7. Debt template read from legacy `dbt_<cardId>` SharedPreferences (no repo).
