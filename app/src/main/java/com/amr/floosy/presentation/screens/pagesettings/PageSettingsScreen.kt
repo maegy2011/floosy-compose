@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,19 +28,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.presentation.screens.bankcards.CardOpeningSection
 import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.PageSettingsViewModel
 
@@ -98,8 +109,9 @@ private fun shortcutsFor(pageKey: String, firstCardId: String?): List<Pair<Strin
 }
 
 /**
- * مركز إعدادات الصفحة: اسم الصفحة ولونها والرصيد الافتتاحي واختصارات
- * للوجهات المرتبطة بها.
+ * مركز إعدادات الصفحة: اسم الصفحة ولونها، كروت الصفحة (تعديل/إضافة)،
+ * قواعد الرسائل الخاصة بكروتها (عرض/إضافة/حذف)، الرصيد الافتتاحي،
+ * واختصارات للوجهات المرتبطة بها.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,6 +124,7 @@ fun PageSettingsScreen(
     val colorsJson by viewModel.pageColors.collectAsStateWithLifecycle()
     val cards by viewModel.cards.collectAsStateWithLifecycle()
     val opening by viewModel.opening.collectAsStateWithLifecycle()
+    val rules by viewModel.rules.collectAsStateWithLifecycle()
 
     LaunchedEffect(pageKey) { viewModel.load(pageKey) }
 
@@ -119,6 +132,20 @@ fun PageSettingsScreen(
     val hex = PageColors.hex(colorsJson, pageKey)
     val swatch = PageColors.color(hex)
     val shortcuts = shortcutsFor(pageKey, cards.firstOrNull()?.id)
+
+    // نطاق الرصيد الافتتاحي: كارت الصفحة نفسه أو أول كارت لصفحة الأهلي؛
+    // المركزي له شاشة مستقلة فيها رصيده الافتتاحي.
+    val openingScope: String? = when {
+        pageKey == "central" -> null
+        cards.any { it.id == pageKey } -> pageKey
+        pageKey == "ahli" -> cards.firstOrNull()?.id
+        else -> null
+    }
+
+    var showAddRule by remember { mutableStateOf(false) }
+    var ruleText by remember { mutableStateOf("") }
+    var ruleKind by remember { mutableStateOf("خصم") }
+    var ruleCardId by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
@@ -140,6 +167,7 @@ fun PageSettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // ─── الهيدر: اسم الصفحة ولونها ───
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -178,6 +206,68 @@ fun PageSettingsScreen(
                 }
             }
 
+            // ─── كروت الصفحة: قائمة + تعديل + إضافة ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "كروت الصفحة",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onNavigate("card_editor/null") }) {
+                            Text("إضافة كارت")
+                        }
+                    }
+                    if (cards.isEmpty()) {
+                        Text(
+                            "لا توجد كروت مرتبطة بهذه الصفحة",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        for (card in cards) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        card.name.ifBlank { "كارت بدون اسم" },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    val sub = listOf(card.accountType, card.accountNo)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · ")
+                                    if (sub.isNotEmpty()) {
+                                        Text(
+                                            sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                OutlinedButton(onClick = { onNavigate("card_editor/${card.id}") }) {
+                                    Text("تعديل")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ─── الرصيد الافتتاحي ───
             if (opening != null) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -194,7 +284,115 @@ fun PageSettingsScreen(
                     }
                 }
             }
+            if (openingScope != null) {
+                CardOpeningSection(scope = openingScope)
+            } else if (pageKey == "central") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "الرصيد الافتتاحي",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "الرصيد الافتتاحي للمركزي يُدار من شاشة البنك المركزي.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = { onNavigate("central") },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("فتح البنك المركزي")
+                        }
+                    }
+                }
+            }
 
+            // ─── قواعد رسائل كروت الصفحة: عرض + حذف + إضافة ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "قواعد الرسائل",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                if (cards.isNotEmpty()) {
+                                    ruleCardId = cards.first().id
+                                    ruleText = ""
+                                    ruleKind = "خصم"
+                                    showAddRule = true
+                                }
+                            },
+                            enabled = cards.isNotEmpty(),
+                        ) {
+                            Text("إضافة قاعدة")
+                        }
+                    }
+                    when {
+                        cards.isEmpty() -> Text(
+                            "أضف كارتًا أولًا لإضافة قواعد رسائل",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        rules.isEmpty() -> Text(
+                            "لا توجد قواعد رسائل لهذه الصفحة",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        else -> for (rule in rules) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        rule.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    val cardName = cards.firstOrNull { it.id == rule.cardId }
+                                        ?.name
+                                        ?.takeIf { it.isNotBlank() }
+                                    Text(
+                                        "النوع: ${rule.kind}" + if (cardName != null) " · $cardName" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.deleteRule(rule.id) }) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "حذف",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ─── الوجهات المرتبطة (الاختصارات) ───
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -219,5 +417,89 @@ fun PageSettingsScreen(
                 }
             }
         }
+    }
+
+    if (showAddRule) {
+        AlertDialog(
+            onDismissRequest = { showAddRule = false },
+            title = { Text("إضافة قاعدة رسالة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (cards.size > 1) {
+                        Text(
+                            "اختر الكارت",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        for (card in cards) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = ruleCardId == card.id,
+                                        onClick = { ruleCardId = card.id },
+                                        role = Role.RadioButton,
+                                    ),
+                            ) {
+                                RadioButton(
+                                    selected = ruleCardId == card.id,
+                                    onClick = null,
+                                )
+                                Text(
+                                    card.name.ifBlank {
+                                        card.accountNo.ifBlank { card.id }
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ruleText,
+                        onValueChange = { ruleText = it },
+                        label = { Text("نص الرسالة أو القالب (# بين الأجزاء)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.selectable(
+                                selected = ruleKind == "خصم",
+                                onClick = { ruleKind = "خصم" },
+                                role = Role.RadioButton,
+                            ),
+                        ) {
+                            RadioButton(selected = ruleKind == "خصم", onClick = null)
+                            Text("خصم")
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.selectable(
+                                selected = ruleKind == "إضافة",
+                                onClick = { ruleKind = "إضافة" },
+                                role = Role.RadioButton,
+                            ),
+                        ) {
+                            RadioButton(selected = ruleKind == "إضافة", onClick = null)
+                            Text("إضافة")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = ruleCardId.ifBlank { cards.firstOrNull()?.id ?: "" }
+                    if (ruleText.isNotBlank() && target.isNotEmpty()) {
+                        viewModel.addRule(target, ruleText, ruleKind)
+                        showAddRule = false
+                    }
+                }) { Text("إضافة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddRule = false }) { Text("إلغاء") }
+            },
+        )
     }
 }

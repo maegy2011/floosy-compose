@@ -64,7 +64,7 @@ object FloosyNotifications {
     /** إشعار بند مجدول مستحق — معرّفه مشتق من مفتاح البند حتى ينفرد كل بند بإشعاره. */
     fun notifySched(context: Context, title: String, text: String, key: String) {
         val id = (key.hashCode() and 0x7FFFFFFF)
-        post(context, CHANNEL_SCHED, title, text, id)
+        post(context, CHANNEL_SCHED, title, text, id, 1)
     }
 
     /** إشعار الريكوست (نظير RequestNotify.refresh): شارة + نص بعدد الرسائل الجديدة. */
@@ -95,7 +95,8 @@ object FloosyNotifications {
         channelId: String,
         title: String,
         text: String,
-        idOverride: Int? = null
+        idOverride: Int? = null,
+        number: Int? = null
     ) {
         try {
             if (!SmsPerm.hasNotificationPermission(context)) return
@@ -107,6 +108,7 @@ object FloosyNotifications {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            if (number != null) builder.setNumber(number)
             val id = idOverride ?: (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
             NotificationManagerCompat.from(context).notify(id, builder.build())
         } catch (_: SecurityException) {

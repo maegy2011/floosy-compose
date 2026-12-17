@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amr.floosy.domain.engine.InstallmentEngine
 import com.amr.floosy.domain.model.BankCard
+import com.amr.floosy.domain.model.InstallmentPosted
 import com.amr.floosy.domain.model.InstallmentPlan
 import com.amr.floosy.domain.repository.BankCardRepository
+import com.amr.floosy.domain.repository.InstallmentPostedRepository
 import com.amr.floosy.domain.repository.InstallmentPlanRepository
 import com.amr.floosy.domain.repository.SalaryPostRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,7 +23,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -29,7 +34,8 @@ import javax.inject.Inject
 class InstallmentViewModel @Inject constructor(
     private val repository: InstallmentPlanRepository,
     private val bankCardRepository: BankCardRepository,
-    private val salaryPostRepository: SalaryPostRepository
+    private val salaryPostRepository: SalaryPostRepository,
+    private val postedRepository: InstallmentPostedRepository
 ) : ViewModel() {
 
     private val _cardId = MutableStateFlow<String?>(null)
@@ -121,14 +127,33 @@ class InstallmentViewModel @Inject constructor(
     }
 
     fun deleteById(id: String) {
-        viewModelScope.launch { runCatching { repository.deleteById(id) } }
+        viewModelScope.launch {
+            runCatching {
+                repository.deleteById(id)
+                postedRepository.deleteByPlan(id)
+            }
+        }
     }
 
     fun postInstallment(plan: InstallmentPlan) {
         viewModelScope.launch {
             runCatching {
-                val posted = (plan.posted + 1).coerceAtMost(plan.count.coerceAtLeast(1))
-                repository.update(plan.copy(posted = posted))
+                val newPosted = (plan.posted + 1).coerceAtMost(plan.count.coerceAtLeast(1))
+                repository.update(plan.copy(posted = newPosted))
+                if (newPosted > plan.posted) {
+                    val now = System.currentTimeMillis()
+                    postedRepository.insert(
+                        InstallmentPosted(
+                            id = plan.id + "#" + newPosted,
+                            planId = plan.id,
+                            cardId = plan.cardId,
+                            seq = newPosted,
+                            amount = InstallmentEngine.amountAt(plan, newPosted - 1),
+                            dateTime = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(now)),
+                            stamp = now
+                        )
+                    )
+                }
             }
         }
     }

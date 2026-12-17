@@ -6,6 +6,7 @@ import com.amr.floosy.data.local.FloosyDatabase
 import com.amr.floosy.data.local.MIGRATION_1_2
 import com.amr.floosy.data.local.MIGRATION_2_3
 import com.amr.floosy.data.local.MIGRATION_3_4
+import com.amr.floosy.data.local.MIGRATION_4_5
 import com.amr.floosy.data.local.dao.AdminFeeDao
 import com.amr.floosy.data.local.dao.BalanceAlertDao
 import com.amr.floosy.data.local.dao.BankCardDao
@@ -19,6 +20,10 @@ import com.amr.floosy.data.local.dao.NearMissDao
 import com.amr.floosy.data.local.dao.OpModeDao
 import com.amr.floosy.data.local.dao.OpMonthDao
 import com.amr.floosy.data.local.dao.SalaryNoteDao
+import com.amr.floosy.data.local.dao.InstallmentPostedDao
+import com.amr.floosy.data.local.dao.CardTextDao
+import com.amr.floosy.data.local.dao.DebtTemplateDao
+import com.amr.floosy.data.local.dao.VisaMonthOpDao
 import com.amr.floosy.data.local.dao.OpeningDao
 import com.amr.floosy.data.local.dao.RequestMinDao
 import com.amr.floosy.data.local.dao.RequestTemplateDao
@@ -42,7 +47,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): FloosyDatabase =
         Room.databaseBuilder(context, FloosyDatabase::class.java, "floosy.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides fun provideBankCardDao(db: FloosyDatabase): BankCardDao = db.bankCardDao()
@@ -67,4 +72,8 @@ object DatabaseModule {
     @Provides fun provideOpModeDao(db: FloosyDatabase): OpModeDao = db.opModeDao()
     @Provides fun provideOpMonthDao(db: FloosyDatabase): OpMonthDao = db.opMonthDao()
     @Provides fun provideSalaryNoteDao(db: FloosyDatabase): SalaryNoteDao = db.salaryNoteDao()
+    @Provides fun provideInstallmentPostedDao(db: FloosyDatabase): InstallmentPostedDao = db.installmentPostedDao()
+    @Provides fun provideCardTextDao(db: FloosyDatabase): CardTextDao = db.cardTextDao()
+    @Provides fun provideDebtTemplateDao(db: FloosyDatabase): DebtTemplateDao = db.debtTemplateDao()
+    @Provides fun provideVisaMonthOpDao(db: FloosyDatabase): VisaMonthOpDao = db.visaMonthOpDao()
 }

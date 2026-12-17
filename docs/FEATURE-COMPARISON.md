@@ -21,6 +21,7 @@ Legend: ✅ restored · 🟡 partial · ❌ not restored.
 | **6** | Backup images, crop studio, OpMonth/fold/pagination | Backup images base64 + optional SMS export; `CropStudio` (rotate/flip/zoom/tint/aspect) + `CropBitmapOps`; `OpMonthViewModel` + month override UI in visa months; fold state wired in BankAhli/BankTemplate; pagination 20/page in CardDetail | `data/backup/BackupManager.kt`, `presentation/components/CropStudio.kt`, `CropBitmapOps.kt`, `CardPhoto.kt`, `presentation/viewmodel/OpMonthViewModel.kt` |
 | **7** | Salary notes, BankAhli SMS engine | SalaryNote entity/repo (DB v4) + `SalaryNoteDialog` + SalaryScreen note; `BankAhliEngine` (SMS ops, rules, prepaid, debt, fees, installments) + `BankAhliViewModel` flows + `BankAhliOpsSection` inserted in BankAhliScreen | `domain/engine/BankAhliEngine.kt`, `presentation/viewmodel/BankCardViewModel.kt`, `screens/bankahli/BankAhliOpsSection.kt`, `screens/salary/SalaryNoteDialog.kt` |
 | **8** | Bank clone + backup scopes | New-bank clone (`addTile` BANK → refId `bank_…` + Debit BankCard), custom bank tile routes to `bank_template/{refId}`; `BackupScope` enum (10 scopes) + scope-aware export/import + chips in BackupScreen | `presentation/viewmodel/HomeViewModel.kt`, `screens/home/HomeScreen.kt`, `data/backup/BackupModels.kt`, `BackupManager.kt`, `screens/settings/BackupScreen.kt` |
+| **9** | Close last gaps | Visa monthly statements persisted (`visa_month_ops` + `VisaMonthViewModel` merge stored rows; older months viewable), PageSettings deep editing (cards/rules/opening/color), `InstallmentPosted` / `CardText` / `DebtTemplate` wired (InstallmentViewModel.postInstallment records posted rows; BankAhliViewModel reads debt template from repository; CardEditor saves card text), notification badge number (`setNumber`); DB v5 | `presentation/viewmodel/VisaMonthViewModel.kt`, `domain/engine/VisaMonthEngine.kt`, `presentation/screens/pagesettings/PageSettingsScreen.kt`, `presentation/viewmodel/PageSettingsViewModel.kt`, `presentation/viewmodel/InstallmentViewModel.kt`, `presentation/viewmodel/BankCardViewModel.kt`, `presentation/screens/bankcards/CardEditorScreen.kt`, `data/notification/FloosyNotifications.kt` |
 
 ## 2) Screens (before → after)
 
@@ -32,7 +33,7 @@ Legend: ✅ restored · 🟡 partial · ❌ not restored.
 | 4 | `CentralBankActivity` | `screens/central/CentralScreen.kt` + `CentralEngine` | ✅ |
 | 5 | `CentralSettingsActivity` | settings card in CentralScreen (opening/start) | ✅ |
 | 6 | `SettingsActivity` | `SettingsScreen` + `BackupScreen` + `PageColorsScreen` + `SmsClassifyScreen` | ✅ |
-| 7 | `PageSettingsActivity` | `PageSettingsScreen` hub + distributed editors | 🟡 hub-level |
+| 7 | `PageSettingsActivity` | `PageSettingsScreen` — color, cards list + edit/add, SMS rules list + add/delete, opening balance, shortcuts | ✅ |
 | 8 | `CropStudioActivity` | `CropStudio.kt` + `CropBitmapOps.kt` + `CardPhoto.kt` | ✅ |
 | 9 | `IconPageActivity` | `IconPageScreen` (`icon_page/{iconKey}`) | ✅ |
 | 10 | `RequestActivity` | `RequestsScreen` + `RequestEngine` | ✅ |
@@ -61,7 +62,7 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 | Photo / crop | CropStudio*, CropBitmaps, CropSaver, ColorWheelView, EditPhoto | CropStudio (rotate/flip/zoom/tint/aspect), CropBitmapOps, CardPhoto, CardImageStore | ✅ |
 | Fees | AdminFeeStore, TransferFeeStore, BankFeesUi, BankTransferFeeUi | AdminFee/TransferFee entities+repos, FeeEditors (AdminFeeSection, TransferFeeSection) | ✅ |
 | Cards | BankCardsStore, VisaCardsStore | BankCard/VisaCard entity+repo, list/detail/editor (photo, periodStart, accountType), CardOpeningSection | ✅ |
-| Visa months | VisaMonthStore | VisaMonthEngine (38 tests), VisaMonthViewModel, VisaMonthsScreen + OpMonth override | ✅ (live from SMS) |
+| Visa months | VisaMonthStore | VisaMonthEngine (38 tests), VisaMonthViewModel (persists + merges stored rows), VisaMonthsScreen + OpMonth override | ✅ |
 | Requests | RequestStore, RequestMinStore, RequestMatch, RequestLoader, RequestBadge, RequestCardView, SchedStore | RequestEngine (12 tests), RequestViewModel alerts (SmsReader × templates), SchedViewModel due items, screens, SchedWorker | ✅ |
 | Op mode / month | OpModeStore, OpMonthStore, OpTableUi, UiPager | OpLineEngine, OpModeViewModel, OpLineMenu, OpMonthViewModel, DB v3, pagination 20/page | ✅ |
 | Fold state | FoldState | FoldViewModel (legacy `floosy_ui` keys) + rememberFoldState | ✅ |
@@ -72,6 +73,9 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 | Bank SMS ops | BankAhliActivity.computeData | BankAhliEngine + BankAhliViewModel flows + BankAhliOpsSection | ✅ |
 | Migration | — | MigrationManager + LegacyParsers + MigrationWorker | ✅ (Compose-only) |
 | Icons | IconKit, 15 ic_new_* | copied drawables + TileIcons + IconPageScreen | ✅ |
+| Installment posted | InstallmentPosted store | InstallmentPostedRepository + InstallmentViewModel records posted rows | ✅ |
+| Card text store | CardTextStore | CardTextRepository + CardEditorViewModel saves card text | ✅ |
+| Debt template | BankCardsStore.getDebtTemplate | DebtTemplateRepository + BankAhliViewModel fallback to legacy prefs | ✅ |
 | Nav helper | SmartBack | navController.popBackStack | ✅ |
 
 ## 4) Data layer (legacy store → Room / DataStore)
@@ -95,14 +99,12 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 | FoldState | FoldViewModel → legacy `floosy_ui` SharedPreferences |
 | images (filesDir) | unchanged + backup base64 (r6) |
 
-DB version **4** (migrations 1→2, 2→3, 3→4).
+DB version **5** (migrations 1→2, 2→3, 3→4, 4→5).
 
 ## 5) Still missing / differs
 
-1. `CardTextStore` — per-card text lines computed in UI, not a separate store.
-2. Launcher app-icon badge (ShortcutBadger-style) — notification badges only.
-3. Visa monthly statements live from SMS (no persisted month table).
-4. `PageSettingsActivity` deep editing is distributed (hub screen exists).
-5. Legacy micro-helpers (UiKit/UiPager/UiToast/Symbols) replaced by inline Compose code.
-6. `InstallmentPosted` synthesized from `plan.posted` (no posted table).
-7. Debt template read from legacy `dbt_<cardId>` SharedPreferences (no repo).
+1. Launcher app-icon badge (ShortcutBadger-style) — notifications carry a number via `setNumber`, but OEM launcher badges are launcher-dependent.
+2. Legacy micro-helpers (UiKit/UiPager/UiToast/Symbols) replaced by inline Compose code.
+3. Legacy VisaMonthStore SharedPreferences rows are not migrated (new persisted rows start from SMS read).
+4. Auto-settled installments (InstallmentViewModel.init) do not backfill `InstallmentPosted` rows — only explicit `postInstallment` inserts.
+5. PageSettings "ahli" opening scope maps to the first card id (legacy keyed per card id).

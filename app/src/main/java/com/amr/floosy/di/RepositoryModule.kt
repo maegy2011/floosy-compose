@@ -13,6 +13,10 @@ import com.amr.floosy.data.repository.NearMissRepositoryImpl
 import com.amr.floosy.data.repository.OpModeRepositoryImpl
 import com.amr.floosy.data.repository.OpMonthRepositoryImpl
 import com.amr.floosy.data.repository.SalaryNoteRepositoryImpl
+import com.amr.floosy.data.repository.InstallmentPostedRepositoryImpl
+import com.amr.floosy.data.repository.CardTextRepositoryImpl
+import com.amr.floosy.data.repository.DebtTemplateRepositoryImpl
+import com.amr.floosy.data.repository.VisaMonthOpRepositoryImpl
 import com.amr.floosy.data.repository.OpeningRepositoryImpl
 import com.amr.floosy.data.repository.RequestMinRepositoryImpl
 import com.amr.floosy.data.repository.RequestTemplateRepositoryImpl
@@ -35,6 +39,10 @@ import com.amr.floosy.domain.repository.NearMissRepository
 import com.amr.floosy.domain.repository.OpModeRepository
 import com.amr.floosy.domain.repository.OpMonthRepository
 import com.amr.floosy.domain.repository.SalaryNoteRepository
+import com.amr.floosy.domain.repository.InstallmentPostedRepository
+import com.amr.floosy.domain.repository.CardTextRepository
+import com.amr.floosy.domain.repository.DebtTemplateRepository
+import com.amr.floosy.domain.repository.VisaMonthOpRepository
 import com.amr.floosy.domain.repository.OpeningRepository
 import com.amr.floosy.domain.repository.RequestMinRepository
 import com.amr.floosy.domain.repository.RequestTemplateRepository
@@ -75,4 +83,8 @@ abstract class RepositoryModule {
     @Binds @Singleton abstract fun bindOpMode(impl: OpModeRepositoryImpl): OpModeRepository
     @Binds @Singleton abstract fun bindOpMonth(impl: OpMonthRepositoryImpl): OpMonthRepository
     @Binds @Singleton abstract fun bindSalaryNote(impl: SalaryNoteRepositoryImpl): SalaryNoteRepository
+    @Binds @Singleton abstract fun bindInstallmentPosted(impl: InstallmentPostedRepositoryImpl): InstallmentPostedRepository
+    @Binds @Singleton abstract fun bindCardText(impl: CardTextRepositoryImpl): CardTextRepository
+    @Binds @Singleton abstract fun bindDebtTemplate(impl: DebtTemplateRepositoryImpl): DebtTemplateRepository
+    @Binds @Singleton abstract fun bindVisaMonthOp(impl: VisaMonthOpRepositoryImpl): VisaMonthOpRepository
 }

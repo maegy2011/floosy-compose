@@ -41,14 +41,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.domain.model.BankCard
+import com.amr.floosy.domain.model.CardText
+import com.amr.floosy.domain.repository.CardTextRepository
 import com.amr.floosy.presentation.components.CardPhotoPicker
 import com.amr.floosy.presentation.viewmodel.BankCardViewModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import javax.inject.Inject
+
+/** حفظ نص الكارت (اسم البنك، آخر ٤ أرقام، الرصيد) في جدول CardText عند حفظ الكارت. */
+@HiltViewModel
+class CardEditorViewModel @Inject constructor(
+    private val cardTextRepository: CardTextRepository,
+) : ViewModel() {
+    fun saveCardText(card: BankCard) {
+        viewModelScope.launch {
+            runCatching {
+                cardTextRepository.upsert(
+                    CardText(
+                        id = card.id,
+                        bank = card.bankId,
+                        account4 = card.accountNo.takeLast(4),
+                        balance = card.balance,
+                    )
+                )
+            }
+        }
+    }
+}
 
 private val CARD_ACCOUNT_TYPES = listOf("حساب Debit", "حساب Visa", "حساب مدفوع مقدما")
 
@@ -64,6 +92,7 @@ fun CardEditorScreen(
     onBack: () -> Unit,
 ) {
     val vm: BankCardViewModel = hiltViewModel()
+    val textVm: CardEditorViewModel = hiltViewModel()
     val selected by vm.selectedCard.collectAsStateWithLifecycle()
 
     LaunchedEffect(cardId) {
@@ -235,6 +264,7 @@ fun CardEditorScreen(
                             periodBalance = periodBalanceValue ?: 0.0,
                         )
                         if (cardId == null) vm.add(card) else vm.update(card)
+                        textVm.saveCardText(card)
                         onBack()
                     },
                     enabled = !nameError && !balanceError && !periodBalanceError,

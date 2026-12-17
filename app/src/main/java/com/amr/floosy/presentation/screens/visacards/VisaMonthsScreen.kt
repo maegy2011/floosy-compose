@@ -192,6 +192,16 @@ fun VisaMonthsScreen(
                 )
             }
 
+            // ─── تعذر قراءة الرسايل مع وجود أشهر محفوظة: نعرض المحفوظ مع تنبيه ───
+            if (error != null && allRows.isNotEmpty()) {
+                Text(
+                    "تعذر تحديث كشف الرسايل: ${error.orEmpty()} — نعرض الأشهر المحفوظة",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+
             // ─── ملخص الشهر: الخصم والإضافة والصافي ───
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -241,7 +251,7 @@ fun VisaMonthsScreen(
                     }
                 }
 
-                error != null -> {
+                error != null && allRows.isEmpty() -> {
                     Column(
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
                         verticalArrangement = Arrangement.Center,

@@ -17,6 +17,10 @@ import com.amr.floosy.data.local.dao.NearMissDao
 import com.amr.floosy.data.local.dao.OpModeDao
 import com.amr.floosy.data.local.dao.OpMonthDao
 import com.amr.floosy.data.local.dao.SalaryNoteDao
+import com.amr.floosy.data.local.dao.InstallmentPostedDao
+import com.amr.floosy.data.local.dao.CardTextDao
+import com.amr.floosy.data.local.dao.DebtTemplateDao
+import com.amr.floosy.data.local.dao.VisaMonthOpDao
 import com.amr.floosy.data.local.dao.OpeningDao
 import com.amr.floosy.data.local.dao.RequestMinDao
 import com.amr.floosy.data.local.dao.RequestTemplateDao
@@ -39,6 +43,10 @@ import com.amr.floosy.data.local.entity.NearMissEntity
 import com.amr.floosy.data.local.entity.OpModeEntity
 import com.amr.floosy.data.local.entity.OpMonthEntity
 import com.amr.floosy.data.local.entity.SalaryNoteEntity
+import com.amr.floosy.data.local.entity.InstallmentPostedEntity
+import com.amr.floosy.data.local.entity.CardTextEntity
+import com.amr.floosy.data.local.entity.DebtTemplateEntity
+import com.amr.floosy.data.local.entity.VisaMonthOpEntity
 import com.amr.floosy.data.local.entity.OpeningEntity
 import com.amr.floosy.data.local.entity.RequestMinEntity
 import com.amr.floosy.data.local.entity.RequestTemplateEntity
@@ -72,9 +80,13 @@ import com.amr.floosy.data.local.entity.VisaCardEntity
         SmsIgnoreEntity::class,
         OpModeEntity::class,
         OpMonthEntity::class,
-        SalaryNoteEntity::class
+        SalaryNoteEntity::class,
+        InstallmentPostedEntity::class,
+        CardTextEntity::class,
+        DebtTemplateEntity::class,
+        VisaMonthOpEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class FloosyDatabase : RoomDatabase() {
@@ -100,6 +112,10 @@ abstract class FloosyDatabase : RoomDatabase() {
     abstract fun opModeDao(): OpModeDao
     abstract fun opMonthDao(): OpMonthDao
     abstract fun salaryNoteDao(): SalaryNoteDao
+    abstract fun installmentPostedDao(): InstallmentPostedDao
+    abstract fun cardTextDao(): CardTextDao
+    abstract fun debtTemplateDao(): DebtTemplateDao
+    abstract fun visaMonthOpDao(): VisaMonthOpDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -125,5 +141,16 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `salary_notes` (`key` TEXT NOT NULL, `year` INTEGER NOT NULL, `month` INTEGER NOT NULL, `note` TEXT NOT NULL, PRIMARY KEY(`key`))")
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `installment_posted` (`id` TEXT NOT NULL, `planId` TEXT NOT NULL, `cardId` TEXT NOT NULL, `seq` INTEGER NOT NULL, `amount` REAL NOT NULL, `dateTime` TEXT NOT NULL, `stamp` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_installment_posted_planId` ON `installment_posted` (`planId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `card_texts` (`id` TEXT NOT NULL, `bank` TEXT NOT NULL, `account4` TEXT NOT NULL, `balance` REAL NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `debt_templates` (`cardId` TEXT NOT NULL, `text` TEXT NOT NULL, PRIMARY KEY(`cardId`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `visa_month_ops` (`id` TEXT NOT NULL, `cardId` TEXT NOT NULL, `monthKey` TEXT NOT NULL, `amount` REAL NOT NULL, `account` TEXT NOT NULL, `type` TEXT NOT NULL, `dateTime` TEXT NOT NULL, `stamp` INTEGER NOT NULL, `body` TEXT NOT NULL, `ruleId` TEXT NOT NULL, `sender` TEXT NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_visa_month_ops_cardId` ON `visa_month_ops` (`cardId`)")
     }
 }

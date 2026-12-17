@@ -13,6 +13,7 @@ import com.amr.floosy.domain.engine.InstallmentEngine
 import com.amr.floosy.domain.repository.AdminFeeRepository
 import com.amr.floosy.domain.repository.BankCardRepository
 import com.amr.floosy.domain.repository.BankMovementRepository
+import com.amr.floosy.domain.repository.DebtTemplateRepository
 import com.amr.floosy.domain.repository.InstallmentPlanRepository
 import com.amr.floosy.domain.repository.OpModeRepository
 import com.amr.floosy.domain.repository.OpeningRepository
@@ -180,6 +181,7 @@ class BankAhliViewModel @Inject constructor(
     private val installmentPlanRepository: InstallmentPlanRepository,
     private val salaryPostRepository: SalaryPostRepository,
     private val opModeRepository: OpModeRepository,
+    private val debtTemplateRepository: DebtTemplateRepository,
 ) : ViewModel() {
 
     val cards: StateFlow<List<BankCard>> = bankCardRepository.getAll()
@@ -366,10 +368,16 @@ class BankAhliViewModel @Inject constructor(
         return c.timeInMillis
     }
 
-    private fun debtTemplateFor(cardId: String): String = runCatching {
-        appContext.getSharedPreferences("dbt_$cardId", Context.MODE_PRIVATE)
-            .getString("t", "") ?: ""
-    }.getOrDefault("")
+    private suspend fun debtTemplateFor(cardId: String): String {
+        val fromRepo = runCatching { debtTemplateRepository.getOnce(cardId)?.text }
+            .getOrNull()
+            .orEmpty()
+        if (fromRepo.isNotBlank()) return fromRepo
+        return runCatching {
+            appContext.getSharedPreferences("dbt_$cardId", Context.MODE_PRIVATE)
+                .getString("t", "") ?: ""
+        }.getOrDefault("")
+    }
 
     private suspend fun reload(list: List<BankCard>) {
         val feeMap = mutableMapOf<String, AdminFee>()

@@ -362,4 +362,14 @@ object VisaMonthEngine {
     }
 
     fun totalMessages(entries: List<SmsEntry>): Int = entries.size
+
+    // ─── معرّفات التخزين الدائم (جدول visa_month_ops) ───
+
+    /** معرّف ثابت لعملية محفوظة = cardId + monthKey + stamp + type. */
+    fun toEntityId(cardId: String, monthKey: String, stamp: Long, type: String): String =
+        "$cardId|$monthKey|$stamp|$type"
+
+    /** معرّف ثابت لصف حي (الشهر يُشتق من الطابع الزمني). */
+    fun rowEntityId(cardId: String, row: VisaMonthRow): String =
+        toEntityId(cardId, monthKeyOf(row.stamp), row.stamp, row.type)
 }
