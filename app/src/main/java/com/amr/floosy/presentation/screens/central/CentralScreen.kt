@@ -41,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +48,12 @@ import com.amr.floosy.domain.engine.CentralEngine
 import com.amr.floosy.domain.model.CentralCard
 import com.amr.floosy.domain.model.CentralManual
 import com.amr.floosy.domain.model.CentralRule
+import com.amr.floosy.presentation.components.BalanceBox
+import com.amr.floosy.presentation.components.FloosyFormat
+import com.amr.floosy.presentation.components.OpTableRow
+import com.amr.floosy.presentation.components.OpsTableHead
+import com.amr.floosy.presentation.components.OpsTableRow
+import com.amr.floosy.presentation.components.RefreshRow
 import com.amr.floosy.presentation.viewmodel.CentralViewModel
 import java.util.Calendar
 import java.util.Locale
@@ -75,6 +80,7 @@ fun CentralScreen(
     var showAddCard by remember { mutableStateOf(false) }
     var showAddRule by remember { mutableStateOf(false) }
     var showAddManual by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableStateOf(0) }
 
     // أول كارت يُختار تلقائياً حتى يظهر جدول الشهر والقواعد والحركات
     LaunchedEffect(cards, selectedId) {
@@ -84,7 +90,7 @@ fun CentralScreen(
     val openingBalance = opening?.balance ?: 0.0
     val openingStart = opening?.start ?: 0L
 
-    val summary = remember(manuals, salaryPosts, ref, openingBalance, openingStart) {
+    val summary = remember(manuals, salaryPosts, ref, openingBalance, openingStart, refreshTick) {
         CentralEngine.monthSummary(manuals, salaryPosts, ref, openingBalance, openingStart)
     }
     val salaryDayText = remember(salaryPosts, ref) {
@@ -111,6 +117,11 @@ fun CentralScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // ─── صف التحديث ───
+            item {
+                RefreshRow(key = "central", onRefresh = { refreshTick++ })
+            }
+
             // ─── الكروت ───
             item {
                 Text("الكروت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -172,12 +183,7 @@ fun CentralScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("الرصيد الحالي", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            CentralEngine.formatMoney(summary.total),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                        BalanceBox(label = "الرصيد الحالي", value = summary.total)
                         Spacer(Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -230,8 +236,18 @@ fun CentralScreen(
                     }
                 }
             } else {
-                item { OpTableHeader() }
-                items(summary.rows) { row -> OpTableRow(row) }
+                item { OpsTableHead() }
+                items(summary.rows) { row ->
+                    OpsTableRow(
+                        OpTableRow(
+                            sender = row.purpose,
+                            date = row.dateTime,
+                            account = "",
+                            type = row.type,
+                            amount = FloosyFormat.money(row.amount)
+                        )
+                    )
+                }
             }
             if (!selectedId.isNullOrBlank()) {
                 item {
@@ -367,65 +383,6 @@ fun CentralScreen(
                 )
                 showAddManual = false
             }
-        )
-    }
-}
-
-// ─── جدول العمليات ───
-
-@Composable
-private fun OpTableHeader() {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(
-            "التاريخ",
-            modifier = Modifier.weight(1.4f),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            "النوع",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            "المبلغ",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.End
-        )
-    }
-}
-
-@Composable
-private fun OpTableRow(row: CentralEngine.CentralOpRow) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            CentralEngine.oneLine(row.dateTime),
-            modifier = Modifier.weight(1.4f),
-            style = MaterialTheme.typography.bodySmall
-        )
-        Text(
-            row.type,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = if (row.isSalary) FontWeight.SemiBold else FontWeight.Normal
-        )
-        Text(
-            formatSigned(row.amount),
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = if (row.amount < 0) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
-            textAlign = TextAlign.End
         )
     }
 }

@@ -28,9 +28,21 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.domain.engine.BankAhliEngine
+import com.amr.floosy.presentation.components.FloosyFormat
+import com.amr.floosy.presentation.components.OpTableRow
+import com.amr.floosy.presentation.components.OpsTableHead
+import com.amr.floosy.presentation.components.OpsTableRow
 import com.amr.floosy.presentation.viewmodel.BankAhliViewModel
 
 private const val PAGE_SIZE = 20
+
+/** تسمية نوع العملية كما يعرضها الجدول القديم (OpTableUi). */
+private fun typeLabel(type: String): String =
+    if (type.isBlank()) "—" else type
+
+/** مبلغ موقّع: + للموجب والسالب بعلامته (نظير amountCell القديمة). */
+private fun signedAmount(amount: Double): String =
+    (if (amount >= 0.0) "+" else "") + FloosyFormat.money(amount)
 
 /**
  * قسم عمليات الرسايل المحسوبة لكارت بنك الأهلي:
@@ -110,32 +122,18 @@ fun BankAhliOpsSection(
                     Spacer(Modifier.height(6.dp))
                     val start = safePage * PAGE_SIZE
                     val pageOps = ops.drop(start).take(PAGE_SIZE)
+                    OpsTableHead()
                     for (op in pageOps) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    op.type.ifBlank { "عملية" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    op.dateTime.ifBlank { "—" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(
-                                (if (op.amount >= 0.0) "+" else "") + BankAhliEngine.formatMoney(op.amount),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (op.amount >= 0.0) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.error,
+                        OpsTableRow(
+                            OpTableRow(
+                                sender = op.sender,
+                                date = op.dateTime.ifBlank { "—" },
+                                account = op.account,
+                                type = typeLabel(op.type),
+                                amount = signedAmount(op.amount),
+                                error = op.error,
                             )
-                        }
+                        )
                     }
                     if (pageCount > 1) {
                         HorizontalDivider()

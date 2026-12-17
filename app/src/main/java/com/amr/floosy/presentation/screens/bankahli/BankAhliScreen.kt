@@ -43,9 +43,11 @@ import com.amr.floosy.domain.model.BankMovement
 import com.amr.floosy.domain.model.SmsRule
 import com.amr.floosy.domain.model.TransferFee
 import com.amr.floosy.presentation.components.AdminFeeSection
+import com.amr.floosy.presentation.components.BalanceBox
 import com.amr.floosy.presentation.components.CardGalleryItem
 import com.amr.floosy.presentation.components.CardGalleryStrip
 import com.amr.floosy.presentation.components.CardImage
+import com.amr.floosy.presentation.components.RefreshRow
 import com.amr.floosy.presentation.components.TransferFeeSection
 import com.amr.floosy.presentation.viewmodel.BankAhliViewModel
 import com.amr.floosy.presentation.viewmodel.MovementSummary
@@ -106,6 +108,12 @@ fun BankAhliScreen(
                     "الكروت والمصاريف",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                )
+            }
+            item {
+                RefreshRow(
+                    key = "ahli",
+                    onRefresh = { vm.refresh() },
                 )
             }
             item {
@@ -209,7 +217,7 @@ private fun AhliCard(
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            InfoRow(label = "الرصيد الحالي", value = "${card.balance}", bold = true)
+            BalanceBox(label = "الرصيد الحالي", value = card.balance)
             InfoRow(label = "رصيد الفترة", value = "${card.periodBalance}")
             InfoRow(label = "بداية الفترة", value = formatAhliDate(card.periodStart))
             InfoRow(label = "نوع الحساب", value = card.accountType)

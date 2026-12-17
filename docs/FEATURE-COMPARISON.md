@@ -25,6 +25,7 @@ Legend: ✅ restored · 🟡 partial · ❌ not restored.
 | **10** | Final closure | Legacy `visa_month_<cardId>` SharedPreferences migrated into `visa_month_ops` (MigrationManager); auto-settled installments now backfill `installment_posted` rows (`recordPosted`), `update(plan)` clears old posted rows before re-settle | `data/migration/MigrationManager.kt`, `presentation/viewmodel/InstallmentViewModel.kt` |
 | **11** | Differences resolved | `data/notification/LauncherBadge.kt` (OEM badge broadcasts) wired into `FloosyNotifications.notifyRequest` (+ clear on 0); `presentation/components/FloosyUiKit.kt` (FloosyFormat + PagerControls) adopted in CardDetailScreen | `data/notification/LauncherBadge.kt`, `data/notification/FloosyNotifications.kt`, `presentation/components/FloosyUiKit.kt`, `presentation/screens/bankcards/CardDetailScreen.kt` |
 | **12** | Fresh gap pass | NearMiss review actions (قبول كقاعدة → SmsRule via RuleTemplateEngine.autoTemplate; تجاهل → SmsIgnore) in `NearMissScreen`; BalanceAlerts form upgraded with bank/account pickers from `BankCardRepository` + signed threshold (↓ under / ↑ above) + `FloosyFormat.money`; `LegacyCleanup.runOnce` (legacy IslandsWipe: delete `rl_*`/`cnrl_*` prefs once) + `SmsReader.invalidate()` after migration | `presentation/viewmodel/NearMissViewModel.kt`, `presentation/screens/sms/NearMissScreen.kt`, `domain/engine/RuleTemplateEngine.kt`, `presentation/viewmodel/BalanceAlertViewModel.kt`, `presentation/screens/sms/BalanceAlertsScreen.kt`, `data/migration/LegacyCleanup.kt`, `data/migration/MigrationManager.kt` |
+| **13** | Legacy helper classes | New shared components: `RefreshRow` (legacy RefreshRowUi: آخر تحديث + زر تحديث + ختم `upd_<key>` في `floosy_ui`), `OpsTable`/`OpsTableHead`/`OpsTableRow` + `OpTableRow` (legacy OpTableUi: 5 أعمدة بأوزان + صف خطأ ملوّن), `BalanceBox` (legacy BalanceBoxUi: تسمية + رقم عريض أخضر/أحمر). Wired into `BankAhliScreen`/`BankAhliOpsSection` and `CentralScreen` | `presentation/components/RefreshRow.kt`, `OpsTable.kt`, `BalanceBox.kt`, `presentation/screens/bankahli/*`, `presentation/screens/central/CentralScreen.kt` |
 
 ## 2) Screens (before → after)
 
@@ -78,7 +79,7 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 | Icons | IconKit, 15 ic_new_* | copied drawables + TileIcons + IconPageScreen | ✅ |
 | Installment posted | InstallmentPosted store | InstallmentPostedRepository + InstallmentViewModel records posted rows | ✅ |
 | Launcher badge | RequestBadge + ShortcutBadger-style | `LauncherBadge` (OEM broadcasts for Samsung/Sony/HTC/LG/Huawei) + notification `setNumber` | ✅ |
-| Shared UI helpers | UiKit / UiPager / Symbols | `presentation/components/FloosyUiKit.kt` (FloosyFormat.money/latinDigits + PagerControls) adopted in CardDetail | ✅ |
+| Shared UI helpers | UiKit / UiPager / Symbols | `presentation/components/FloosyUiKit.kt` (FloosyFormat + PagerControls), `RefreshRow.kt`, `OpsTable.kt`, `BalanceBox.kt` — adopted in CardDetail / BankAhli / Central | ✅ |
 | Card text store | CardTextStore | CardTextRepository + CardEditorViewModel saves card text | ✅ |
 | Debt template | BankCardsStore.getDebtTemplate | DebtTemplateRepository + BankAhliViewModel fallback to legacy prefs | ✅ |
 | Nav helper | SmartBack | navController.popBackStack | ✅ |
