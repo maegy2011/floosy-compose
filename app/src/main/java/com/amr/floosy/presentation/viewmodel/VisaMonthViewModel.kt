@@ -144,7 +144,7 @@ class VisaMonthViewModel @Inject constructor(
                 val debtInfo = runCatching {
                     BankAhliEngine.latestDebt(debtMessages, template)
                 }.getOrNull()
-                _debtByMonth.value = debtInfo?.debtByMonth ?: emptyMap()
+                _debtByMonth.value = debtInfo?.byMonth ?: emptyMap()
                 // نحفظ الصفوف الحية في الجدول حتى تبقى الأشهر القديمة بعد انقطاع الرسايل
                 persist(cardId, grouped)
                 rebuild()
