@@ -114,7 +114,7 @@ fun InstallmentEditorScreen(
                 TextButton(onClick = { showDatePicker = false }) { Text("تم") }
             }
         ) {
-            DatePicker(state = remember { androidx.compose.material3.rememberDatePickerState() })
+            DatePicker(state = androidx.compose.material3.rememberDatePickerState())
         }
     }
 }
