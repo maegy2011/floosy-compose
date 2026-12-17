@@ -23,6 +23,7 @@ Legend: ✅ restored · 🟡 partial · ❌ not restored.
 | **8** | Bank clone + backup scopes | New-bank clone (`addTile` BANK → refId `bank_…` + Debit BankCard), custom bank tile routes to `bank_template/{refId}`; `BackupScope` enum (10 scopes) + scope-aware export/import + chips in BackupScreen | `presentation/viewmodel/HomeViewModel.kt`, `screens/home/HomeScreen.kt`, `data/backup/BackupModels.kt`, `BackupManager.kt`, `screens/settings/BackupScreen.kt` |
 | **9** | Close last gaps | Visa monthly statements persisted (`visa_month_ops` + `VisaMonthViewModel` merge stored rows; older months viewable), PageSettings deep editing (cards/rules/opening/color), `InstallmentPosted` / `CardText` / `DebtTemplate` wired (InstallmentViewModel.postInstallment records posted rows; BankAhliViewModel reads debt template from repository; CardEditor saves card text), notification badge number (`setNumber`); DB v5 | `presentation/viewmodel/VisaMonthViewModel.kt`, `domain/engine/VisaMonthEngine.kt`, `presentation/screens/pagesettings/PageSettingsScreen.kt`, `presentation/viewmodel/PageSettingsViewModel.kt`, `presentation/viewmodel/InstallmentViewModel.kt`, `presentation/viewmodel/BankCardViewModel.kt`, `presentation/screens/bankcards/CardEditorScreen.kt`, `data/notification/FloosyNotifications.kt` |
 | **10** | Final closure | Legacy `visa_month_<cardId>` SharedPreferences migrated into `visa_month_ops` (MigrationManager); auto-settled installments now backfill `installment_posted` rows (`recordPosted`), `update(plan)` clears old posted rows before re-settle | `data/migration/MigrationManager.kt`, `presentation/viewmodel/InstallmentViewModel.kt` |
+| **11** | Differences resolved | `data/notification/LauncherBadge.kt` (OEM badge broadcasts) wired into `FloosyNotifications.notifyRequest` (+ clear on 0); `presentation/components/FloosyUiKit.kt` (FloosyFormat + PagerControls) adopted in CardDetailScreen | `data/notification/LauncherBadge.kt`, `data/notification/FloosyNotifications.kt`, `presentation/components/FloosyUiKit.kt`, `presentation/screens/bankcards/CardDetailScreen.kt` |
 
 ## 2) Screens (before → after)
 
@@ -75,6 +76,8 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 | Migration | — | MigrationManager + LegacyParsers + MigrationWorker | ✅ (Compose-only) |
 | Icons | IconKit, 15 ic_new_* | copied drawables + TileIcons + IconPageScreen | ✅ |
 | Installment posted | InstallmentPosted store | InstallmentPostedRepository + InstallmentViewModel records posted rows | ✅ |
+| Launcher badge | RequestBadge + ShortcutBadger-style | `LauncherBadge` (OEM broadcasts for Samsung/Sony/HTC/LG/Huawei) + notification `setNumber` | ✅ |
+| Shared UI helpers | UiKit / UiPager / Symbols | `presentation/components/FloosyUiKit.kt` (FloosyFormat.money/latinDigits + PagerControls) adopted in CardDetail | ✅ |
 | Card text store | CardTextStore | CardTextRepository + CardEditorViewModel saves card text | ✅ |
 | Debt template | BankCardsStore.getDebtTemplate | DebtTemplateRepository + BankAhliViewModel fallback to legacy prefs | ✅ |
 | Nav helper | SmartBack | navController.popBackStack | ✅ |
@@ -102,7 +105,9 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 
 DB version **5** (migrations 1→2, 2→3, 3→4, 4→5).
 
-## 5) Still missing / differs
+## 5) Still missing / differs — none functional
 
-1. Launcher app-icon badge (ShortcutBadger-style) — notifications carry a number via `setNumber`, but OEM launcher badges are launcher-dependent.
-2. Legacy micro-helpers (UiKit/UiPager/UiToast/Symbols) replaced by inline Compose code (by design).
+All legacy screens, features and functions are restored. Remaining notes only:
+- Launcher badge uses OEM broadcasts (Samsung/Sony/HTC/LG/Huawei) + notification number; other launchers decide themselves.
+- Legacy micro-helpers are provided as `FloosyUiKit.kt` (FloosyFormat + PagerControls); other screens still format inline where already written.
+- Round 10 DB migrations (v5) carry 4 new tables (installment_posted, card_texts, debt_templates, visa_month_ops).

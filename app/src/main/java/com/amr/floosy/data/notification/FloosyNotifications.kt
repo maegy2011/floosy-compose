@@ -74,6 +74,7 @@ object FloosyNotifications {
             val manager = NotificationManagerCompat.from(context)
             if (count <= 0) {
                 manager.cancel(REQUEST_NOTIFY_ID)
+                LauncherBadge.apply(context, 0)
                 return
             }
             if (!SmsPerm.hasNotificationPermission(context)) return
@@ -85,6 +86,7 @@ object FloosyNotifications {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             manager.notify(REQUEST_NOTIFY_ID, builder.build())
+            LauncherBadge.apply(context, count)
         } catch (_: SecurityException) {
         } catch (_: Exception) {
         }

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.presentation.components.PagerControls
 import com.amr.floosy.domain.engine.OpLineEngine
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.presentation.components.AdminFeeSection
@@ -263,25 +264,11 @@ fun CardDetailScreen(
             }
             if (visibleMovements.size > PAGE_SIZE) {
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            onClick = { movementPage = (safePage - 1).coerceAtLeast(0) },
-                            enabled = safePage > 0,
-                        ) { Text("السابق") }
-                        Text(
-                            "${safePage + 1} / $pageCount",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                        TextButton(
-                            onClick = { movementPage = (safePage + 1).coerceAtMost(pageCount - 1) },
-                            enabled = safePage + 1 < pageCount,
-                        ) { Text("التالي") }
-                    }
+                    PagerControls(
+                        page = safePage,
+                        pageCount = pageCount,
+                        onPage = { movementPage = it },
+                    )
                 }
             }
         }
