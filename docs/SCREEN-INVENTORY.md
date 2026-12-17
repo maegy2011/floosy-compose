@@ -222,3 +222,21 @@
 8. `MigrationManager` لا يهاجر بعض مفاتيح prefs (`req_ign`, `req_pin`, `req_meta`, `sched_seen/done`, `nearmiss`, `bal_alerts`).
 9. حساب `CentralSalary.needMonth` غير منفذ حرفيًا.
 10. لا تصنيف/إلحاق SMS في Room (القراءة on-demand، زي القديم).
+
+### 6) إغلاق الفجوات المتبقية — جولة 18
+
+| المحور | ما تم |
+|---|---|
+| حذف APIs | `AdminFeeDao.delete(cardId)` · `TransferFeeDao.deleteByBank(bankId)` · `SmsRuleDao.deleteByCard(cardId)` (+ repositories/impls) — و`HomeViewModel.purgeBank` بقى يحذف فعليًا |
+| BankTile | Room entity `bank_tiles` + DAO + `BankTileRepository` + `BankTileRepositoryImpl` · Room v6 + `MIGRATION_5_6` + DI · ترحيل من prefs القديمة عند أول قراءة |
+| بيانات البنك | كارت «بيانات البنك» في إعدادات الصفحة: تعديل الاسم + إضافة/حذف أرقام الحسابات |
+| PageTheme/ThemeMode | `rememberStoredDarkTheme()` — PageTheme وFloosyTheme يتبعان `ThemeMode` (AUTO/LIGHT/DARK) |
+| BackupManager | يصدّر/يستورد `themeMode` (مع رجوع لـ`darkTheme` للملفات القديمة) |
+| MigrationManager | مرحلة `migrated_v2`: `ui_theme.night`, `req_ign`, `sched_seen/done`, `nearmiss`, `bal_alerts`, `rl_*`, `sms_rules`, `cnrl_*` + دعم الصيغ المفهرسة (req_tpl/sched/central_cards) |
+| SmsCutoff | `VisaMonthViewModel` بيحسب `cutoff = SmsCutoff.card(periodStart, openingStart)` + `SmsCutoff.notice()` |
+| إذن SMS | SettingsScreen يطلب `READ_SMS` ثم `RECEIVE_SMS` تلقائيًا + عرض حالة الإذنين |
+| Navigation | `SmsRulesScreen.onNavigate` → `near_miss` (زر «رسايل محتاجة مراجعة» شغّال) |
+| المركزي | `CentralEngine.needMonth(posts, now)` + `CentralViewModel.needMonthName` + أولوية needMonth في شاشة المركزي |
+| منتقي الوقت | `TimePickerDialog` (24h) بعد منتقي اليوم في الحركة اليدوية وتاريخ بدء الاحتساب |
+| Helper classes | تدقيق 23 كلاس: Symbols/SmartBack/RequestMatch/CentralMatch/BalanceFields/BalanceAmountRow/CardDeckMotion/GalleryDots/DataVersion/CardTextStore/InstallmentFormKit/UiPager/UiKit/UiToast/UiRipple/UiTouch — مغطّاة · ColorWheel أُضيف كـ`components/ColorWheel.kt` (غير موصول) |
+| غير منفذ | انتقالات `UiAnim` (navigation-compose 2.5.1) · `BackupScopeFiles/Remap/Rescue/Prefs` · `OpeningStore.savedAt` |
