@@ -83,6 +83,7 @@ class BankCardViewModelTest {
 
     @Test
     fun `deleteById calls repository deleteById`() = runTest(testDispatcher) {
+        coEvery { repository.getById("1") } returns null
         viewModel.deleteById("1")
         testDispatcher.scheduler.advanceUntilIdle()
         coVerify { repository.deleteById("1") }
