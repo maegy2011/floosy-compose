@@ -10,6 +10,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TreeMap
 import java.util.TreeSet
+import kotlin.math.abs
 
 /**
  * محرك بنك الأهلي — نسخة Kotlin نقية من BankAhliActivity.java (computeData)

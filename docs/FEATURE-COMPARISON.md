@@ -13,8 +13,8 @@ Legend: ✅ restored · 🟡 partially restored · ❌ not restored.
 | # | Before (Activity) | After (Compose) | Status |
 |---|---|---|---|
 | 1 | `SplashActivity` | `screens/splash/SplashScreen.kt` (start destination, splash_full image, 1.2s) | ✅ |
-| 2 | `MainActivity` (hero card deck, 3-col sections grid, add service, badges, signature) | `screens/home/HomeScreen.kt` + `HomeViewModel` — hero with `CardDeck` swipe + dots + `MonthCapsule`, 3-col tiles with PNG logos, edit mode (delete/reorder/rename/icon), `IconPicker`, badge on request tile, add service, signature | ✅ |
-| 3 | `BankAhliActivity` (balances + ops + rules + fees + prepaid) | `screens/bankahli/BankAhliScreen.kt` + `BankAhliOpsSection` + `BankAhliEngine` | ✅ (+ r7 SMS ops engine) |
+| 2 | `MainActivity` (hero card deck, 3-col sections grid, add service, badges, signature) | `screens/home/HomeScreen.kt` + `HomeViewModel` — hero with `CardDeck` swipe + dots, 3-col tiles with PNG logos, edit mode (delete/reorder/rename/icon), `IconPicker`, badge on request tile, add service (new bank clone → `bank_template/{refId}`), signature | ✅ |
+| 3 | `BankAhliActivity` (balances + ops + rules + fees + prepaid) | `screens/bankahli/BankAhliScreen.kt` + `BankAhliOpsSection` + `BankAhliEngine` (SMS ops, prepaid, debt, fees, installments) | ✅ |
 | 4 | `CentralBankActivity` (monthly table, month nav, salary, rules, manual, opening) | `screens/central/CentralScreen.kt` + `CentralEngine` | ✅ |
 | 5 | `CentralSettingsActivity` | settings card inside `CentralScreen` (opening balance + start date) | ✅ |
 | 6 | `SettingsActivity` | `screens/settings/SettingsScreen.kt` + `BackupScreen` + `PageColorsScreen` + `SmsClassifyScreen` | ✅ |
@@ -41,7 +41,7 @@ Compose-only destinations added for parity: `card_detail/{id}`, `card_editor/{id
 | Installments | InstallmentStore, InstallmentEngine, Installment*Ui | `InstallmentEngine` (30 tests), `InstallmentViewModel` (auto-settle), `InstallmentsScreen`, `InstallmentEditorScreen` | ✅ |
 | Salary | SalaryStore, SalaryTableUi/Bar, SalaryCardUi, SalaryNotePop, CentralSalary | `SalaryViewModel`, `SalaryScreen` (month nav/totals/posts), `SalaryNoteDialog` + `SalaryNote` entity/repo (DB v4) | ✅ |
 | Central bank | CentralStore, CentralSalary, CentralMatch, CentralMan*Ui, CentralSingleUi, CentralSettingsActivity, OpeningStore | `CentralEngine` (25 tests), `CentralViewModel`, `CentralScreen`, `CentralCardEditorScreen`, `Opening` entity/repo | ✅ |
-| Backup / restore | BackupHelper, BackupScope*, BackupCardUi | `BackupManager` (19 tables + prefs + images base64 + optional SMS export + scopes) + `BackupScreen` | ✅ (scopes: r8 in progress) |
+| Backup / restore | BackupHelper, BackupScope*, BackupCardUi | `BackupManager` (19 tables + prefs + images base64 + optional SMS export + 10 scopes) + `BackupScreen` (scope chips) | ✅ |
 | Settings / theme | SettingsActivity, PageColors, UiTheme | `SettingsScreen`, `AppPreferences` (DataStore: darkTheme/pageColors/onboarded), `PageColors.kt`, `PageColorsScreen`, `FloosyTheme` reads stored darkTheme | ✅ |
 | Card photo / crop | CropStudioActivity/Bar, CropBitmaps, CropSaver, ColorWheelView, EditPhotoActivity | `CropStudio.kt` (rotate/flip/zoom/tint/aspect), `CropBitmapOps.kt`, `CardPhoto.kt`, `CardImageStore` | ✅ |
 | Card fees | AdminFeeStore, TransferFeeStore, BankFeesUi, BankTransferFeeUi | `AdminFee`/`TransferFee` entities+repos, `FeeEditors.kt` (AdminFeeSection, TransferFeeSection) | ✅ |
@@ -97,7 +97,8 @@ DB version: **4** (migrations 1→2, 2→3, 3→4).
 
 1. `CardTextStore` — legacy per-card text lines (bank name / last-4 / available balance) are computed in UI now, not a separate store.
 2. Launcher app-icon badge (`RequestBadge` ShortcutBadger-style) — only notification badges.
-3. Backup scopes — r8 in progress (per-domain export/import).
-4. Visa monthly statements computed live from SMS (no persisted months table like legacy VisaMonthStore).
-5. `PageSettingsActivity` deep per-page editing is spread across screens (PageSettingsScreen is a hub).
-6. Some legacy micro-helpers (`UiKit`, `UiPager`, `UiToast`, `Symbols`) are replaced by inline Compose equivalents.
+3. Visa monthly statements computed live from SMS (no persisted months table like legacy VisaMonthStore).
+4. `PageSettingsActivity` deep per-page editing is spread across screens (PageSettingsScreen is a hub).
+5. Some legacy micro-helpers (`UiKit`, `UiPager`, `UiToast`, `Symbols`) are replaced by inline Compose equivalents.
+6. Legacy `InstallmentPosted` store is synthesized from `plan.posted` (no separate posted table).
+7. Debt template reads legacy `dbt_<cardId>` SharedPreferences (no Kotlin repository).
