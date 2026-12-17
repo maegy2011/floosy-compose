@@ -24,6 +24,7 @@ Legend: ✅ restored · 🟡 partial · ❌ not restored.
 | **9** | Close last gaps | Visa monthly statements persisted (`visa_month_ops` + `VisaMonthViewModel` merge stored rows; older months viewable), PageSettings deep editing (cards/rules/opening/color), `InstallmentPosted` / `CardText` / `DebtTemplate` wired (InstallmentViewModel.postInstallment records posted rows; BankAhliViewModel reads debt template from repository; CardEditor saves card text), notification badge number (`setNumber`); DB v5 | `presentation/viewmodel/VisaMonthViewModel.kt`, `domain/engine/VisaMonthEngine.kt`, `presentation/screens/pagesettings/PageSettingsScreen.kt`, `presentation/viewmodel/PageSettingsViewModel.kt`, `presentation/viewmodel/InstallmentViewModel.kt`, `presentation/viewmodel/BankCardViewModel.kt`, `presentation/screens/bankcards/CardEditorScreen.kt`, `data/notification/FloosyNotifications.kt` |
 | **10** | Final closure | Legacy `visa_month_<cardId>` SharedPreferences migrated into `visa_month_ops` (MigrationManager); auto-settled installments now backfill `installment_posted` rows (`recordPosted`), `update(plan)` clears old posted rows before re-settle | `data/migration/MigrationManager.kt`, `presentation/viewmodel/InstallmentViewModel.kt` |
 | **11** | Differences resolved | `data/notification/LauncherBadge.kt` (OEM badge broadcasts) wired into `FloosyNotifications.notifyRequest` (+ clear on 0); `presentation/components/FloosyUiKit.kt` (FloosyFormat + PagerControls) adopted in CardDetailScreen | `data/notification/LauncherBadge.kt`, `data/notification/FloosyNotifications.kt`, `presentation/components/FloosyUiKit.kt`, `presentation/screens/bankcards/CardDetailScreen.kt` |
+| **12** | Fresh gap pass | NearMiss review actions (قبول كقاعدة → SmsRule via RuleTemplateEngine.autoTemplate; تجاهل → SmsIgnore) in `NearMissScreen`; BalanceAlerts form upgraded with bank/account pickers from `BankCardRepository` + signed threshold (↓ under / ↑ above) + `FloosyFormat.money`; `LegacyCleanup.runOnce` (legacy IslandsWipe: delete `rl_*`/`cnrl_*` prefs once) + `SmsReader.invalidate()` after migration | `presentation/viewmodel/NearMissViewModel.kt`, `presentation/screens/sms/NearMissScreen.kt`, `domain/engine/RuleTemplateEngine.kt`, `presentation/viewmodel/BalanceAlertViewModel.kt`, `presentation/screens/sms/BalanceAlertsScreen.kt`, `data/migration/LegacyCleanup.kt`, `data/migration/MigrationManager.kt` |
 
 ## 2) Screens (before → after)
 
@@ -53,8 +54,8 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 | Bank clone | BankCloneStore, BankTileStore, BankTilePrefs | add SERVICE bank → refId + Debit card; route to bank_template | ✅ |
 | Hero deck | BankCardGallery, CardDeckView/Cache/Motion, CardMonthCapsule, GalleryDots | CardDeck (drag/fling/wrap), CardGallery, dots, MonthCapsule | ✅ |
 | SMS reading | SmsReader, SmsCutoff, SmsPerm | SmsReader, SmsCutoff, SmsPerm | ✅ |
-| SMS rules | RulesCardStore, RuleNear, RulePreview, RulesCardAdd/Edit/Ui, NearMissStore | SmsRuleMatcher (+nearScore/isNearMiss/preview), SmsRule entity/repo, SmsRulesScreen (preview + auto template), RuleTemplateEngine, NearMissScreen, receiver capture | ✅ |
-| Balance alerts | BalanceAlertsStore/Form/Ui/View | BalanceAlert entity/repo + screen + receiver check | ✅ |
+| SMS rules | RulesCardStore, RuleNear, RulePreview, RulesCardAdd/Edit/Ui, NearMissStore | SmsRuleMatcher (+nearScore/isNearMiss/preview), SmsRule entity/repo, SmsRulesScreen (preview + auto template), RuleTemplateEngine, NearMissScreen (accept→rule / ignore), receiver capture | ✅ |
+| Balance alerts | BalanceAlertsStore/Form/Ui/View | BalanceAlert entity/repo + screen (bank/account pickers, signed threshold ↓/↑) + receiver check | ✅ |
 | Notifications | RequestNotify, channels | FloosyNotifications (4 channels), SchedNotifyEngine + SchedWorker (15m), FloosyApp enqueue | ✅ |
 | Installments | InstallmentStore, InstallmentEngine, Installment*Ui | InstallmentEngine (30 tests), VM auto-settle, InstallmentsScreen, InstallmentEditorScreen | ✅ |
 | Salary | SalaryStore, SalaryTableUi/Bar, SalaryCardUi, SalaryNotePop, CentralSalary | SalaryViewModel, SalaryScreen, SalaryNote entity/repo + SalaryNoteDialog | ✅ |
@@ -73,7 +74,7 @@ Compose-only destinations: `card_detail/{id}`, `card_editor/{id}`, `visa_card_ed
 | SMS ignore | RequestMatch ignore keys | SmsIgnore entity/repo + SmsIgnoreScreen | ✅ |
 | Openings | OpeningStore | Opening entity/repo + central card + CardOpeningSection | ✅ |
 | Bank SMS ops | BankAhliActivity.computeData | BankAhliEngine + BankAhliViewModel flows + BankAhliOpsSection | ✅ |
-| Migration | — | MigrationManager + LegacyParsers + MigrationWorker | ✅ (Compose-only) |
+| Migration | IslandsWipe, DataVersion | MigrationManager + LegacyParsers + MigrationWorker + LegacyCleanup (IslandsWipe) + SmsReader.invalidate | ✅ |
 | Icons | IconKit, 15 ic_new_* | copied drawables + TileIcons + IconPageScreen | ✅ |
 | Installment posted | InstallmentPosted store | InstallmentPostedRepository + InstallmentViewModel records posted rows | ✅ |
 | Launcher badge | RequestBadge + ShortcutBadger-style | `LauncherBadge` (OEM broadcasts for Samsung/Sony/HTC/LG/Huawei) + notification `setNumber` | ✅ |

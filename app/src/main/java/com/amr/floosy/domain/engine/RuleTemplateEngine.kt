@@ -105,4 +105,7 @@ object RuleTemplateEngine {
         val tpl = template(clean)
         return tpl.ifEmpty { clean }
     }
+
+    /** قالب القاعدة من نص رسالة قريبة (نظير التحويل التلقائي عند القبول). */
+    fun templateForRule(body: String): String = autoTemplate(body)
 }

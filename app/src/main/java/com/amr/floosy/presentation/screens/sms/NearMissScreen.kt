@@ -21,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -109,6 +110,18 @@ fun NearMissScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(onClick = { viewModel.accept(item) }) {
+                                        Text("قبول كقاعدة")
+                                    }
+                                    TextButton(onClick = { viewModel.ignore(item) }) {
+                                        Text("تجاهل")
+                                    }
+                                }
                             }
                             IconButton(onClick = { viewModel.delete(item.id) }) {
                                 Icon(

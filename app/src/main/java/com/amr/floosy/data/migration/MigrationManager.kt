@@ -20,6 +20,7 @@ import com.amr.floosy.domain.repository.TransferFeeRepository
 import com.amr.floosy.domain.repository.VisaCardRepository
 import com.amr.floosy.domain.repository.VisaMonthOpRepository
 import com.amr.floosy.domain.model.VisaMonthOp
+import com.amr.floosy.data.sms.SmsReader
 import org.json.JSONArray
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -69,6 +70,11 @@ class MigrationManager @Inject constructor(
         }
 
         context.migrationDataStore.edit { it[migratedKey] = true }
+
+        runCatching {
+            SmsReader.invalidate()
+            LegacyCleanup.runOnce(context)
+        }
     }
 
     private suspend fun dispatch(name: String, prefs: SharedPreferences) {
