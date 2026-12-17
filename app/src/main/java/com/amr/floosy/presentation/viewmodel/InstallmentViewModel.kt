@@ -53,7 +53,7 @@ class InstallmentViewModel @Inject constructor(
                     flowOf(emptyList())
                 } else {
                     combine(all.map { repository.getByCard(it.id) }) { lists ->
-                        lists.flatten()
+                        lists.flatMap { it }
                     }
                 }
             }

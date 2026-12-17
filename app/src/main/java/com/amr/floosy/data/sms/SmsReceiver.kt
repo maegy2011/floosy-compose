@@ -36,7 +36,7 @@ class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try {
             val messages: Array<SmsMessage>? =
-                android.telephony.Telephony.Sms.Intents.getMessagesFromIntent(intent)
+                android.telephony.Sms.Intents.getMessagesFromIntent(intent)
             if (messages == null || messages.isEmpty() || messages.size > 20) return
             val sb = StringBuilder()
             for (m in messages) {
