@@ -31,7 +31,8 @@ class LegacyParsersTest {
         o.put("name", "MyCard")
         o.put("balance", 100.0)
         arr.put(o)
-        every { prefs.getString(any(), any()) } answers { if (firstArg<String>() == "bank_cards") arr.toString() else null }
+        every { prefs.getString("bank_cards", null) } returns arr.toString()
+        every { prefs.getString(any(), any()) } returns null
         every { prefs.getStringSet(any(), any()) } returns null
         every { prefs.all } returns emptyMap()
 
