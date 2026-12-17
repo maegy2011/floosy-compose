@@ -179,7 +179,7 @@ class VisaMonthViewModel @Inject constructor(
     private fun observeStore(forCard: String) {
         storeJob?.cancel()
         storeJob = viewModelScope.launch {
-            repository.getByCard(forCard).collect { ops ->
+            monthOpRepository.getByCard(forCard).collect { ops ->
                 if (cardId != forCard) return@collect
                 storedById = storedMap(ops)
                 rebuild()

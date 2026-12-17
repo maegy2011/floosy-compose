@@ -35,8 +35,21 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build release APK
+      - name: Decode release keystore
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/floosy-release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/floosy-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build release APK (signed with new key)
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/floosy-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
@@ -44,10 +57,18 @@ jobs:
           name: release-apk
           path: app/build/outputs/apk/release/*.apk
 
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/*.apk
+          files: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/debug/*.apk
           generate_release_notes: true
           draft: false
           prerelease: false
