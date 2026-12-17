@@ -75,7 +75,10 @@ object RuleTemplateEngine {
             val part = raw.trim().trim { it in EDGE_PUNCT }.trim()
             if (part.isNotEmpty()) parts.add(part)
         }
-        return parts.joinToString(" $PLACEHOLDER ")
+        if (parts.isEmpty()) return ""
+        val joined = parts.joinToString(" $PLACEHOLDER ")
+        // لو الرسالة بتنتهي برقم، نحتفظ بعلامة # في الآخر عشان القالب يوضح ذلك.
+        return if (hashed.trim().endsWith(PLACEHOLDER)) "$joined $PLACEHOLDER" else joined
     }
 
     /** أجزاء القالب الثابتة (مقسومة على #) بعد التوحيد — نفس SmsRuleMatcher.ruleKeys. */

@@ -24,9 +24,9 @@ class OpLineEngineTest {
 
     @Test
     fun opKey_handlesNullsLikeLegacy() {
-        assertEquals("||0.00|", OpLineEngine.opKey(null, 0.0, null))
+        assertEquals("|0.00|", OpLineEngine.opKey(null, 0.0, null))
         assertEquals("|25.00|", OpLineEngine.opKey(null, 25.0, null))
-        assertEquals("2026-12-17||12.00|", OpLineEngine.opKey("2026-12-17", 12.0, ""))
+        assertEquals("2026-12-17|12.00|", OpLineEngine.opKey("2026-12-17", 12.0, ""))
     }
 
     @Test

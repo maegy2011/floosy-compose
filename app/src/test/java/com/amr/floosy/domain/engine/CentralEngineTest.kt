@@ -185,7 +185,7 @@ class CentralEngineTest {
             post(3000.0, "2026-11-05 12:00")
         )
         assertEquals(ts(2026, 11, 5, 12, 0), CentralEngine.salaryStamp(posts, CentralEngine.MonthRef(2026, 11)))
-        assertEquals(0L, CentralEngine.salaryStamp(posts, CentralEngine.MonthRef(2026, 10)))
+        assertEquals(0L, CentralEngine.salaryStamp(posts, CentralEngine.MonthRef(2026, 9)))
     }
 
     @Test

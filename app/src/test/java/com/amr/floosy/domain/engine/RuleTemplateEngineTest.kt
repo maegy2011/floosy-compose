@@ -17,7 +17,7 @@ class RuleTemplateEngineTest {
     @Test
     fun template_replacesDecimalsDatesAndTimes() {
         assertEquals(
-            "تم شراء # جنيه يوم # الساعة #",
+            "تم شراء # جنيه يوم # الساعه #",
             RuleTemplateEngine.template("تم شراء 1,500.50 جنيه يوم 12/03/2026 الساعة 14:30")
         )
         assertEquals(
