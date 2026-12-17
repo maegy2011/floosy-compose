@@ -18,6 +18,9 @@ import com.amr.floosy.domain.repository.SalaryPostRepository
 import com.amr.floosy.domain.repository.SchedItemRepository
 import com.amr.floosy.domain.repository.TransferFeeRepository
 import com.amr.floosy.domain.repository.VisaCardRepository
+import com.amr.floosy.domain.repository.VisaMonthOpRepository
+import com.amr.floosy.domain.model.VisaMonthOp
+import org.json.JSONArray
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -41,7 +44,8 @@ class MigrationManager @Inject constructor(
     private val adminFeeRepository: AdminFeeRepository,
     private val centralCardRepository: CentralCardRepository,
     private val centralRuleRepository: CentralRuleRepository,
-    private val centralManualRepository: CentralManualRepository
+    private val centralManualRepository: CentralManualRepository,
+    private val visaMonthOpRepository: VisaMonthOpRepository
 ) {
     private val migratedKey = booleanPreferencesKey("migrated_v1")
 
@@ -121,6 +125,37 @@ class MigrationManager @Inject constructor(
             name.contains("admin") -> {
                 for (fee in LegacyParsers.parseAdminFees(prefs)) {
                     adminFeeRepository.upsert(fee)
+                }
+            }
+            name.startsWith("visa_month_") -> {
+                val cardId = name.removePrefix("visa_month_")
+                for (key in prefs.all.keys.toList()) {
+                    if (!key.endsWith("|ops")) continue
+                    val monthKey = key.removeSuffix("|ops")
+                    val raw = prefs.getString(key, null) ?: continue
+                    runCatching {
+                        val arr = JSONArray(raw)
+                        val rows = ArrayList<VisaMonthOp>()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            rows.add(
+                                VisaMonthOp(
+                                    id = "legacy|" + cardId + "|" + monthKey + "|" + i,
+                                    cardId = cardId,
+                                    monthKey = monthKey,
+                                    amount = o.optDouble("a", 0.0),
+                                    account = o.optString("ac", ""),
+                                    type = o.optString("t", ""),
+                                    dateTime = o.optString("d", ""),
+                                    stamp = o.optLong("s", 0L),
+                                    body = o.optString("b", ""),
+                                    ruleId = o.optString("r", ""),
+                                    sender = o.optString("snd", "")
+                                )
+                            )
+                        }
+                        if (rows.isNotEmpty()) visaMonthOpRepository.insertAll(rows)
+                    }
                 }
             }
         }

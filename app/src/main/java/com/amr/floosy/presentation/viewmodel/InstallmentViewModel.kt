@@ -96,7 +96,12 @@ class InstallmentViewModel @Inject constructor(
             combine(plans, salaryDates) { current, dates -> current to dates }
                 .collect { (current, dates) ->
                     val due = InstallmentEngine.settle(current, dates, System.currentTimeMillis())
-                    due.forEach { plan -> runCatching { repository.update(plan) } }
+                    due.forEach { plan ->
+                        runCatching {
+                            repository.update(plan)
+                            recordPosted(current.firstOrNull { it.id == plan.id }, plan)
+                        }
+                    }
                 }
         }
     }
@@ -121,6 +126,7 @@ class InstallmentViewModel @Inject constructor(
             runCatching {
                 // تعديل أي بند يعيد المعالجة من أول قسط
                 repository.update(plan.copy(posted = 0))
+                postedRepository.deleteByPlan(plan.id)
                 settleActive()
             }
         }
@@ -171,7 +177,36 @@ class InstallmentViewModel @Inject constructor(
         for (cardId in cardIds) {
             val current = repository.getByCard(cardId).first()
             val due = InstallmentEngine.settle(current, dates, System.currentTimeMillis())
-            due.forEach { plan -> runCatching { repository.update(plan) } }
+            due.forEach { plan ->
+                runCatching {
+                    repository.update(plan)
+                    recordPosted(current.firstOrNull { it.id == plan.id }, plan)
+                }
+            }
+        }
+    }
+
+    // يسجّل صفوف الأقساط المنزلة تلقائيًا في جدول installment_posted
+    private suspend fun recordPosted(before: InstallmentPlan?, after: InstallmentPlan) {
+        val from = before?.posted ?: 0
+        val to = after.posted
+        if (to <= from) return
+        val now = System.currentTimeMillis()
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        for (seq in (from + 1)..to) {
+            runCatching {
+                postedRepository.insert(
+                    InstallmentPosted(
+                        id = after.id + "#" + seq,
+                        planId = after.id,
+                        cardId = after.cardId,
+                        seq = seq,
+                        amount = InstallmentEngine.amountAt(after, seq - 1),
+                        dateTime = fmt.format(Date(now)),
+                        stamp = now
+                    )
+                )
+            }
         }
     }
 }

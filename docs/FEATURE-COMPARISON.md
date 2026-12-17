@@ -22,6 +22,7 @@ Legend: ✅ restored · 🟡 partial · ❌ not restored.
 | **7** | Salary notes, BankAhli SMS engine | SalaryNote entity/repo (DB v4) + `SalaryNoteDialog` + SalaryScreen note; `BankAhliEngine` (SMS ops, rules, prepaid, debt, fees, installments) + `BankAhliViewModel` flows + `BankAhliOpsSection` inserted in BankAhliScreen | `domain/engine/BankAhliEngine.kt`, `presentation/viewmodel/BankCardViewModel.kt`, `screens/bankahli/BankAhliOpsSection.kt`, `screens/salary/SalaryNoteDialog.kt` |
 | **8** | Bank clone + backup scopes | New-bank clone (`addTile` BANK → refId `bank_…` + Debit BankCard), custom bank tile routes to `bank_template/{refId}`; `BackupScope` enum (10 scopes) + scope-aware export/import + chips in BackupScreen | `presentation/viewmodel/HomeViewModel.kt`, `screens/home/HomeScreen.kt`, `data/backup/BackupModels.kt`, `BackupManager.kt`, `screens/settings/BackupScreen.kt` |
 | **9** | Close last gaps | Visa monthly statements persisted (`visa_month_ops` + `VisaMonthViewModel` merge stored rows; older months viewable), PageSettings deep editing (cards/rules/opening/color), `InstallmentPosted` / `CardText` / `DebtTemplate` wired (InstallmentViewModel.postInstallment records posted rows; BankAhliViewModel reads debt template from repository; CardEditor saves card text), notification badge number (`setNumber`); DB v5 | `presentation/viewmodel/VisaMonthViewModel.kt`, `domain/engine/VisaMonthEngine.kt`, `presentation/screens/pagesettings/PageSettingsScreen.kt`, `presentation/viewmodel/PageSettingsViewModel.kt`, `presentation/viewmodel/InstallmentViewModel.kt`, `presentation/viewmodel/BankCardViewModel.kt`, `presentation/screens/bankcards/CardEditorScreen.kt`, `data/notification/FloosyNotifications.kt` |
+| **10** | Final closure | Legacy `visa_month_<cardId>` SharedPreferences migrated into `visa_month_ops` (MigrationManager); auto-settled installments now backfill `installment_posted` rows (`recordPosted`), `update(plan)` clears old posted rows before re-settle | `data/migration/MigrationManager.kt`, `presentation/viewmodel/InstallmentViewModel.kt` |
 
 ## 2) Screens (before → after)
 
@@ -104,7 +105,4 @@ DB version **5** (migrations 1→2, 2→3, 3→4, 4→5).
 ## 5) Still missing / differs
 
 1. Launcher app-icon badge (ShortcutBadger-style) — notifications carry a number via `setNumber`, but OEM launcher badges are launcher-dependent.
-2. Legacy micro-helpers (UiKit/UiPager/UiToast/Symbols) replaced by inline Compose code.
-3. Legacy VisaMonthStore SharedPreferences rows are not migrated (new persisted rows start from SMS read).
-4. Auto-settled installments (InstallmentViewModel.init) do not backfill `InstallmentPosted` rows — only explicit `postInstallment` inserts.
-5. PageSettings "ahli" opening scope maps to the first card id (legacy keyed per card id).
+2. Legacy micro-helpers (UiKit/UiPager/UiToast/Symbols) replaced by inline Compose code (by design).
