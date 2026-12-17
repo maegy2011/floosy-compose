@@ -27,4 +27,7 @@ interface SmsRuleDao {
 
     @Query("DELETE FROM sms_rules WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM sms_rules WHERE cardId = :cardId")
+    suspend fun deleteByCard(cardId: String)
 }

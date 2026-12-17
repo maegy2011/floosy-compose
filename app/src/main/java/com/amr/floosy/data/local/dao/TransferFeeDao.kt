@@ -17,4 +17,7 @@ interface TransferFeeDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: TransferFeeEntity)
+
+    @Query("DELETE FROM transfer_fees WHERE bankId = :bankId")
+    suspend fun deleteByBank(bankId: String)
 }

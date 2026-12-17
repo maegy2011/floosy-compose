@@ -177,7 +177,11 @@ fun FloosyNavHost(navController: NavHostController = rememberNavController()) {
             arguments = listOf(navArgument("cardId") { type = NavType.StringType }),
         ) { backStack ->
             val cardId = backStack.arguments?.getString("cardId").orEmpty()
-            SmsRulesScreen(cardId = cardId, onBack = { navController.popBackStack() })
+            SmsRulesScreen(
+                cardId = cardId,
+                onBack = { navController.popBackStack() },
+                onNavigate = { route -> navController.navigate(route) },
+            )
         }
         composable(
             route = Routes.CARD_DETAIL,

@@ -99,6 +99,14 @@ class CentralViewModel @Inject constructor(
     val salaryPosts: StateFlow<List<SalaryPost>> = salaryRepository.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /**
+     * اسم الشهر المطلوب تسجيل مرتبه اليوم (نظير CentralSalary.needMonth):
+     * صف جدول مرتب السنة الحالية اللي تاريخه يطابق اليوم ومبلغه لسه فاضي.
+     */
+    val needMonthName: StateFlow<String?> = salaryPosts
+        .map { posts -> CentralEngine.needMonth(posts) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     /** خطط التقسيط الخاصة بنطاق المركزي (C_main) — مصدر تحذير الشهور الناقصة. */
     val centralPlans: StateFlow<List<InstallmentPlan>> =
         installmentPlanRepository.getByCard(CentralEngine.CENTRAL_OWNER)

@@ -11,6 +11,7 @@ class AdminFeeRepositoryImpl @Inject constructor(
 ) : AdminFeeRepository {
     override suspend fun get(cardId: String): AdminFee? = dao.get(cardId)?.toDomain()
     override suspend fun upsert(fee: AdminFee) = dao.upsert(fee.toEntity())
+    override suspend fun delete(cardId: String) = dao.delete(cardId)
 }
 
 private fun AdminFeeEntity.toDomain() = AdminFee(cardId = cardId, amount = amount, mode = mode, history = history)

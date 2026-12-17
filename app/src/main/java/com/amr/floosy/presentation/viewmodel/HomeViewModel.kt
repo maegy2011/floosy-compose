@@ -8,6 +8,7 @@ import com.amr.floosy.domain.repository.AdminFeeRepository
 import com.amr.floosy.domain.repository.BalanceAlertRepository
 import com.amr.floosy.domain.repository.BankCardRepository
 import com.amr.floosy.domain.repository.BankMovementRepository
+import com.amr.floosy.domain.repository.BankTileRepository
 import com.amr.floosy.domain.repository.HomeTileRepository
 import com.amr.floosy.domain.repository.OpeningRepository
 import com.amr.floosy.domain.repository.SmsRuleRepository
@@ -36,6 +37,7 @@ class HomeViewModel @Inject constructor(
     private val openingRepository: OpeningRepository,
     private val adminFeeRepository: AdminFeeRepository,
     private val transferFeeRepository: TransferFeeRepository,
+    private val bankTileRepository: BankTileRepository,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -138,29 +140,17 @@ class HomeViewModel @Inject constructor(
             // الحركات
             runCatching { bankMovementRepository.deleteByCard(card.id) }
             // قواعد الرسايل
-            runCatching {
-                smsRuleRepository.getByCardOnce(card.id).forEach { rule ->
-                    smsRuleRepository.deleteById(rule.id)
-                }
-            }
+            runCatching { smsRuleRepository.deleteByCard(card.id) }
             // الرصيد الافتتاحي
             runCatching { openingRepository.delete(card.id) }
-            // المصاريف الإدارية: لا توجد دالة حذف في المستودع — نصفّرها
-            runCatching {
-                adminFeeRepository.get(card.id)?.let { fee ->
-                    adminFeeRepository.upsert(fee.copy(amount = 0.0, mode = 0, history = ""))
-                }
-            }
+            // المصاريف الإدارية
+            runCatching { adminFeeRepository.delete(card.id) }
             // صورة الكارت
             runCatching { deleteImageFile(card.image) }
         }
-        // مصاريف التحويل للبنك: لا توجد دالة حذف — نصفّرها
+        // مصاريف التحويل للبنك
         runCatching {
-            if (bankKey.isNotBlank()) {
-                transferFeeRepository.getByBank(bankKey).first().forEach { fee ->
-                    transferFeeRepository.upsert(fee.copy(mode = 0, value = 0.0))
-                }
-            }
+            if (bankKey.isNotBlank()) transferFeeRepository.deleteByBank(bankKey)
         }
         // تنبيهات الأرصدة المرتبطة بالبنك (بالاسم أو الحساب)
         runCatching {
@@ -174,6 +164,18 @@ class HomeViewModel @Inject constructor(
         // الكروت نفسها
         for (card in cards) {
             runCatching { bankCardRepository.delete(card) }
+        }
+        // بلاطة البنك المحفوظة (نظير BankTileStore.delete + مسح صورها)
+        runCatching {
+            if (bankKey.isNotBlank()) {
+                bankTileRepository.getOnce(bankKey)?.let { bt ->
+                    deleteImageFile(bt.iconPath)
+                    deleteImageFile(bt.cardPath)
+                    bt.cards.forEach { deleteImageFile(it) }
+                    bt.accounts.forEach { deleteImageFile(it.imagePath) }
+                }
+                bankTileRepository.delete(bankKey)
+            }
         }
         // صورة أيقونة البلاطة (لو مسار ملف مطلق)
         runCatching { deleteImageFile(tile.iconPath) }

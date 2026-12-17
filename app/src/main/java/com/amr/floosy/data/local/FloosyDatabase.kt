@@ -8,6 +8,7 @@ import com.amr.floosy.data.local.dao.AdminFeeDao
 import com.amr.floosy.data.local.dao.BalanceAlertDao
 import com.amr.floosy.data.local.dao.BankCardDao
 import com.amr.floosy.data.local.dao.BankMovementDao
+import com.amr.floosy.data.local.dao.BankTileDao
 import com.amr.floosy.data.local.dao.CentralCardDao
 import com.amr.floosy.data.local.dao.CentralManualDao
 import com.amr.floosy.data.local.dao.CentralRuleDao
@@ -34,6 +35,7 @@ import com.amr.floosy.data.local.entity.AdminFeeEntity
 import com.amr.floosy.data.local.entity.BalanceAlertEntity
 import com.amr.floosy.data.local.entity.BankCardEntity
 import com.amr.floosy.data.local.entity.BankMovementEntity
+import com.amr.floosy.data.local.entity.BankTileEntity
 import com.amr.floosy.data.local.entity.CentralCardEntity
 import com.amr.floosy.data.local.entity.CentralManualEntity
 import com.amr.floosy.data.local.entity.CentralRuleEntity
@@ -84,9 +86,10 @@ import com.amr.floosy.data.local.entity.VisaCardEntity
         InstallmentPostedEntity::class,
         CardTextEntity::class,
         DebtTemplateEntity::class,
-        VisaMonthOpEntity::class
+        VisaMonthOpEntity::class,
+        BankTileEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class FloosyDatabase : RoomDatabase() {
@@ -116,6 +119,7 @@ abstract class FloosyDatabase : RoomDatabase() {
     abstract fun cardTextDao(): CardTextDao
     abstract fun debtTemplateDao(): DebtTemplateDao
     abstract fun visaMonthOpDao(): VisaMonthOpDao
+    abstract fun bankTileDao(): BankTileDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -152,5 +156,11 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `debt_templates` (`cardId` TEXT NOT NULL, `text` TEXT NOT NULL, PRIMARY KEY(`cardId`))")
         db.execSQL("CREATE TABLE IF NOT EXISTS `visa_month_ops` (`id` TEXT NOT NULL, `cardId` TEXT NOT NULL, `monthKey` TEXT NOT NULL, `amount` REAL NOT NULL, `account` TEXT NOT NULL, `type` TEXT NOT NULL, `dateTime` TEXT NOT NULL, `stamp` INTEGER NOT NULL, `body` TEXT NOT NULL, `ruleId` TEXT NOT NULL, `sender` TEXT NOT NULL, PRIMARY KEY(`id`))")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_visa_month_ops_cardId` ON `visa_month_ops` (`cardId`)")
+    }
+}
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `bank_tiles` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `iconPath` TEXT NOT NULL, `account4` TEXT NOT NULL, `cardPath` TEXT NOT NULL, `cards` TEXT NOT NULL, `accounts` TEXT NOT NULL, PRIMARY KEY(`id`))")
     }
 }

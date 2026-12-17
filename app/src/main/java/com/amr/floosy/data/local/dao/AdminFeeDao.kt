@@ -13,4 +13,7 @@ interface AdminFeeDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: AdminFeeEntity)
+
+    @Query("DELETE FROM admin_fees WHERE cardId = :cardId")
+    suspend fun delete(cardId: String)
 }

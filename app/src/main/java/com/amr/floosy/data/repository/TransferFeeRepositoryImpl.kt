@@ -14,6 +14,7 @@ class TransferFeeRepositoryImpl @Inject constructor(
     override fun getByBank(bankId: String): Flow<List<TransferFee>> = dao.getByBank(bankId).map { it.map(TransferFeeEntity::toDomain) }
     override suspend fun get(bankId: String, targetKey: String): TransferFee? = dao.get(bankId, targetKey)?.toDomain()
     override suspend fun upsert(fee: TransferFee) = dao.upsert(fee.toEntity())
+    override suspend fun deleteByBank(bankId: String) = dao.deleteByBank(bankId)
 }
 
 private fun TransferFeeEntity.toDomain() = TransferFee(bankId = bankId, targetKey = targetKey, mode = mode, value = value)

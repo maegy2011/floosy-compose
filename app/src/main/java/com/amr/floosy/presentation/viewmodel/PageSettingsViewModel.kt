@@ -11,6 +11,9 @@ import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.Opening
 import com.amr.floosy.domain.model.SmsRule
 import com.amr.floosy.domain.repository.BankCardRepository
+import com.amr.floosy.domain.repository.BankTileRepository
+import com.amr.floosy.domain.repository.BankTile as BankTileRecord
+import com.amr.floosy.domain.repository.BankTileAccount as BankTileAccountRecord
 import com.amr.floosy.domain.repository.NearMissRepository
 import com.amr.floosy.domain.repository.OpeningRepository
 import com.amr.floosy.domain.repository.SmsRuleRepository
@@ -60,6 +63,7 @@ data class RuleStats(
 class PageSettingsViewModel @Inject constructor(
     private val appPreferences: AppPreferences,
     private val bankCardRepository: BankCardRepository,
+    private val bankTileRepository: BankTileRepository,
     private val openingRepository: OpeningRepository,
     private val smsRuleRepository: SmsRuleRepository,
     private val nearMissRepository: NearMissRepository,
@@ -126,7 +130,7 @@ class PageSettingsViewModel @Inject constructor(
                 else -> all.filter { it.bankId == key }
             }
             _cards.value = filtered
-            _bankTile.value = buildBankTile(key, filtered)
+            _bankTile.value = loadBankTile(key, filtered)
             _smsBodiesByCard.value = loadSmsBodies(filtered)
         }
     }
@@ -196,7 +200,7 @@ class PageSettingsViewModel @Inject constructor(
         viewModelScope.launch { runCatching { smsRuleRepository.deleteById(id) } }
     }
 
-    // ─── بيانات البلاطة: من prefs القديمة (bank_tiles) + كروت الصفحة ───
+    // ─── بيانات البلاطة: من Room (bank_tiles) مع رجوع لقراءة prefs القديمة للترحيل ───
 
     private data class LegacyTile(
         val name: String,
@@ -204,27 +208,83 @@ class PageSettingsViewModel @Inject constructor(
         val accounts: List<BankTileAccount>
     )
 
-    private fun buildBankTile(key: String, cards: List<BankCard>): BankTileInfo {
-        val legacy = readLegacyTile(key)
-        val name = legacy?.name?.takeIf { it.isNotBlank() } ?: defaultBankName(key)
-        val merged = ArrayList<BankTileAccount>()
-        val seen = HashSet<String>()
-        legacy?.accounts?.forEach { a ->
-            if (seen.add(a.accountNo + "|" + a.imagePath)) merged.add(a)
+    /** تعديل بيانات بلاطة البنك المحفوظة في Room (نظير BankInfoCardParts). */
+    private suspend fun editBankTile(transform: (BankTileRecord) -> BankTileRecord) {
+        val key = _pageKey.value
+        if (key.isBlank()) return
+        runCatching {
+            val current = bankTileRepository.getOnce(key)
+                ?: BankTileRecord(id = key, name = defaultBankName(key))
+            val next = transform(current)
+            bankTileRepository.upsert(next)
+            _bankTile.value = next.toInfo()
         }
-        for (c in cards) {
-            val no = c.accountNo.trim()
-            if (no.isNotEmpty() && seen.add(no + "|" + c.image)) {
-                merged.add(BankTileAccount(no, c.image))
+    }
+
+    /** حفظ اسم البنك المعدّل (نظير BankInfoCardData.commit للاسم). */
+    fun renameBankTile(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch { editBankTile { it.copy(name = clean) } }
+    }
+
+    /** إضافة سطر حساب فارغ (نظير BankInfoCardParts.addAccount). */
+    fun addBankTileAccount() {
+        viewModelScope.launch {
+            editBankTile { it.copy(accounts = it.accounts + BankTileAccountRecord("", "")) }
+        }
+    }
+
+    /** حذف حساب من بلاطة البنك (نظير BankInfoCardUi لزر الحذف). */
+    fun deleteBankTileAccount(index: Int) {
+        viewModelScope.launch {
+            editBankTile { tile ->
+                if (index !in tile.accounts.indices) tile
+                else tile.copy(accounts = tile.accounts.filterIndexed { i, _ -> i != index })
             }
         }
-        return BankTileInfo(
-            id = key,
-            name = name,
-            iconPath = legacy?.iconPath.orEmpty(),
-            accounts = merged
-        )
     }
+
+    /** قراءة البلاطة من Room؛ أول مرة تُهاجَر من prefs القديمة (وبجوارها كروت الصفحة) وتُكتب. */
+    private suspend fun loadBankTile(key: String, cards: List<BankCard>): BankTileInfo {
+        val stored = runCatching { bankTileRepository.getOnce(key) }.getOrNull()
+        val tile = stored ?: runCatching {
+            val legacy = readLegacyTile(key)
+            val seeded = BankTileRecord(
+                id = key,
+                name = legacy?.name?.takeIf { it.isNotBlank() } ?: defaultBankName(key),
+                iconPath = legacy?.iconPath.orEmpty(),
+                accounts = legacy?.accounts.orEmpty().map { BankTileAccountRecord(it.accountNo, it.imagePath) }
+            )
+            val withCards = mergeCardAccounts(seeded, cards)
+            bankTileRepository.upsert(withCards)
+            withCards
+        }.getOrNull() ?: BankTileRecord(
+            id = key,
+            name = defaultBankName(key),
+            accounts = cards.filter { it.accountNo.isNotBlank() }
+                .map { BankTileAccountRecord(it.accountNo.trim(), it.image) }
+        )
+        return tile.toInfo()
+    }
+
+    private fun mergeCardAccounts(tile: BankTileRecord, cards: List<BankCard>): BankTileRecord {
+        val out = tile.accounts.toMutableList()
+        val seen = out.map { it.accountNo + "|" + it.imagePath }.toMutableSet()
+        for (c in cards) {
+            val no = c.accountNo.trim()
+            if (no.isEmpty()) continue
+            if (seen.add(no + "|" + c.image)) out.add(BankTileAccountRecord(no, c.image))
+        }
+        return tile.copy(accounts = out)
+    }
+
+    private fun BankTileRecord.toInfo(): BankTileInfo = BankTileInfo(
+        id = id,
+        name = name.ifBlank { defaultBankName(id) },
+        iconPath = iconPath,
+        accounts = accounts.map { BankTileAccount(it.accountNo, it.imagePath) }
+    )
 
     private fun defaultBankName(bankId: String): String = when (bankId) {
         "central" -> "البنك المركزي المصري"
@@ -232,7 +292,7 @@ class PageSettingsViewModel @Inject constructor(
         else -> "بنك جديد"
     }
 
-    /** قراءة بلاطة البنك من مخزن Legacy SharedPreferences("bank_tiles"). */
+    /** قراءة بلاطة البنك من مخزن Legacy SharedPreferences("bank_tiles") — رجوع للترحيل فقط. */
     private fun readLegacyTile(bankId: String): LegacyTile? {
         return runCatching {
             val p = appContext.getSharedPreferences("bank_tiles", Context.MODE_PRIVATE)

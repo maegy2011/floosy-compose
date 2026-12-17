@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -241,7 +242,13 @@ fun PageSettingsScreen(
 
             // ─── بيانات البنك: الاسم والأيقونة والحسابات (نظير BankInfoCardUi) ───
             bankTile?.let { tile ->
-                BankTileCard(tile = tile, pageKey = pageKey)
+                BankTileCard(
+                    tile = tile,
+                    pageKey = pageKey,
+                    onRename = { viewModel.renameBankTile(it) },
+                    onAddAccount = { viewModel.addBankTileAccount() },
+                    onDeleteAccount = { viewModel.deleteBankTileAccount(it) },
+                )
             }
 
             // ─── كروت الصفحة: قائمة + تعديل + إضافة ───
@@ -704,7 +711,15 @@ fun PageSettingsScreen(
 // ─── كارت بيانات البنك: الاسم والأيقونة والحسابات (نظير BankInfoCardUi) ───
 
 @Composable
-private fun BankTileCard(tile: BankTileInfo, pageKey: String) {
+private fun BankTileCard(
+    tile: BankTileInfo,
+    pageKey: String,
+    onRename: (String) -> Unit = {},
+    onAddAccount: () -> Unit = {},
+    onDeleteAccount: (Int) -> Unit = {},
+) {
+    var editing by remember(tile.id) { mutableStateOf(false) }
+    var nameDraft by remember(tile.id, tile.name) { mutableStateOf(tile.name) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -722,12 +737,37 @@ private fun BankTileCard(tile: BankTileInfo, pageKey: String) {
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
-                        tile.name.ifBlank { "—" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                    if (!editing) {
+                        Text(
+                            tile.name.ifBlank { "—" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                IconButton(onClick = {
+                    if (editing) {
+                        if (nameDraft.isNotBlank()) onRename(nameDraft)
+                        editing = false
+                    } else {
+                        nameDraft = tile.name
+                        editing = true
+                    }
+                }) {
+                    Icon(
+                        imageVector = if (editing) Icons.Filled.Check else Icons.Filled.Edit,
+                        contentDescription = if (editing) "حفظ اسم البنك" else "تعديل بيانات البنك",
                     )
                 }
+            }
+            if (editing) {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    label = { Text("اسم البنك") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             if (tile.accounts.isNotEmpty()) {
                 Text(
@@ -735,7 +775,7 @@ private fun BankTileCard(tile: BankTileInfo, pageKey: String) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                for (acc in tile.accounts) {
+                for ((index, acc) in tile.accounts.withIndex()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -768,14 +808,32 @@ private fun BankTileCard(tile: BankTileInfo, pageKey: String) {
                                 )
                             }
                         }
+                        if (editing) {
+                            IconButton(onClick = { onDeleteAccount(index) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "حذف هذا الحساب",
+                                )
+                            }
+                        }
                     }
                 }
             } else {
                 Text(
-                    "لا توجد حسابات مسجلة — اضغط + لإضافة كارت",
+                    "لا توجد حسابات مسجلة — اضغط تعديل لإضافة حساب",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (editing) {
+                TextButton(
+                    onClick = onAddAccount,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("إضافة حساب")
+                }
             }
         }
     }

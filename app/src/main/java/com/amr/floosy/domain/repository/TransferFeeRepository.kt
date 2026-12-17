@@ -7,4 +7,5 @@ interface TransferFeeRepository {
     fun getByBank(bankId: String): Flow<List<TransferFee>>
     suspend fun get(bankId: String, targetKey: String): TransferFee?
     suspend fun upsert(fee: TransferFee)
+    suspend fun deleteByBank(bankId: String)
 }

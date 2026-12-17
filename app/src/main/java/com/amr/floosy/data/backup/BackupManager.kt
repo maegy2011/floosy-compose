@@ -42,6 +42,7 @@ import com.amr.floosy.data.local.entity.SmsRuleEntity
 import com.amr.floosy.data.local.entity.TransferFeeEntity
 import com.amr.floosy.data.local.entity.VisaCardEntity
 import com.amr.floosy.data.settings.AppPreferences
+import com.amr.floosy.data.settings.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -57,7 +58,7 @@ import javax.inject.Singleton
  * { version:1, timestamp, bankCards, bankMovements, visaCards, installmentPlans,
  *   salaryPosts, schedItems, requestTemplates, requestMin, transferFees, adminFees,
  *   centralCards, centralRules, centralManuals, smsRules, nearMiss, balanceAlerts,
- *   homeTiles, openings, smsIgnores, preferences:{darkTheme,pageColors} }
+ *   homeTiles, openings, smsIgnores, preferences:{darkTheme,themeMode,pageColors} }
  */
 @Singleton
 class BackupManager @Inject constructor(
@@ -197,6 +198,7 @@ class BackupManager @Inject constructor(
         if (scope.includesPreferences) {
             val prefs = JSONObject()
             prefs.put("darkTheme", appPreferences.darkTheme.first())
+            prefs.put("themeMode", appPreferences.themeMode.first().stored)
             prefs.put("pageColors", appPreferences.pageColors.first())
             root.put("preferences", prefs)
         }
@@ -257,6 +259,7 @@ class BackupManager @Inject constructor(
         var prefCount = 0
         if (prefs != null) {
             if (prefs.has("darkTheme")) prefCount++
+            if (prefs.has("themeMode")) prefCount++
             if (prefs.has("pageColors")) prefCount++
         }
         return BackupSummary(
@@ -491,7 +494,14 @@ class BackupManager @Inject constructor(
         root.optJSONObject("preferences")
             ?.takeIf { scope.includesPreferences }
             ?.let { p ->
-            if (p.has("darkTheme")) {
+            val themeModeRaw = p.optString("themeMode", "")
+            if (themeModeRaw.isNotBlank()) {
+                // الملفات الحديثة: themeMode الثلاثي (auto/light/dark أو اسم الـenum).
+                runCatching { appPreferences.setThemeMode(parseThemeMode(themeModeRaw)) }
+                    .onSuccess { preferences++ }
+                    .onFailure { skipped++ }
+            } else if (p.has("darkTheme")) {
+                // توافق للخلف: الملفات القديمة فيها darkTheme فقط.
                 runCatching { appPreferences.setDarkTheme(p.optBoolean("darkTheme", false)) }
                     .onSuccess { preferences++ }
                     .onFailure { skipped++ }
@@ -562,6 +572,13 @@ class BackupManager @Inject constructor(
 
     private fun manualKey(cardId: String, stamp: Long, amount: Double, dateTime: String, purpose: String): String =
         "$cardId|$stamp|$amount|$dateTime|$purpose"
+
+    /** يقبل stored (auto/light/dark) أو أسماء الـenum (AUTO/LIGHT/DARK). */
+    private fun parseThemeMode(raw: String): ThemeMode {
+        val v = raw.trim().lowercase()
+        return ThemeMode.values().firstOrNull { it.stored == v || it.name.lowercase() == v }
+            ?: ThemeMode.AUTO
+    }
 }
 
 // ─── مساعدات JSON ───

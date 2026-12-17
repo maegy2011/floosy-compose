@@ -1,6 +1,5 @@
 package com.amr.floosy.presentation.components
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +11,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amr.floosy.presentation.theme.PageColors
+import com.amr.floosy.presentation.theme.rememberStoredDarkTheme
 import com.amr.floosy.presentation.viewmodel.PageColorViewModel
 
 /** لون الصفحة المخصص (PageColors) — يُستخدم في هيدر الشاشة. */
@@ -27,7 +27,7 @@ fun rememberPageColor(pageKey: String): Color {
 fun rememberPageBackground(pageKey: String): Color {
     val vm: PageColorViewModel = hiltViewModel()
     val json by vm.pageColors.collectAsStateWithLifecycle()
-    return PageColors.pageBackground(json, pageKey, isSystemInDarkTheme())
+    return PageColors.pageBackground(json, pageKey, rememberStoredDarkTheme())
 }
 
 /** لون نص مقروء فوق لون الصفحة. */

@@ -4,6 +4,7 @@ import com.amr.floosy.data.repository.AdminFeeRepositoryImpl
 import com.amr.floosy.data.repository.BalanceAlertRepositoryImpl
 import com.amr.floosy.data.repository.BankCardRepositoryImpl
 import com.amr.floosy.data.repository.BankMovementRepositoryImpl
+import com.amr.floosy.data.repository.BankTileRepositoryImpl
 import com.amr.floosy.data.repository.CentralCardRepositoryImpl
 import com.amr.floosy.data.repository.CentralManualRepositoryImpl
 import com.amr.floosy.data.repository.CentralRuleRepositoryImpl
@@ -30,6 +31,7 @@ import com.amr.floosy.domain.repository.AdminFeeRepository
 import com.amr.floosy.domain.repository.BalanceAlertRepository
 import com.amr.floosy.domain.repository.BankCardRepository
 import com.amr.floosy.domain.repository.BankMovementRepository
+import com.amr.floosy.domain.repository.BankTileRepository
 import com.amr.floosy.domain.repository.CentralCardRepository
 import com.amr.floosy.domain.repository.CentralManualRepository
 import com.amr.floosy.domain.repository.CentralRuleRepository
@@ -87,4 +89,5 @@ abstract class RepositoryModule {
     @Binds @Singleton abstract fun bindCardText(impl: CardTextRepositoryImpl): CardTextRepository
     @Binds @Singleton abstract fun bindDebtTemplate(impl: DebtTemplateRepositoryImpl): DebtTemplateRepository
     @Binds @Singleton abstract fun bindVisaMonthOp(impl: VisaMonthOpRepositoryImpl): VisaMonthOpRepository
+    @Binds @Singleton abstract fun bindBankTile(impl: BankTileRepositoryImpl): BankTileRepository
 }

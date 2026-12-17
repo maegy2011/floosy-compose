@@ -2,16 +2,19 @@ package com.amr.floosy.data.migration
 
 import android.content.SharedPreferences
 import com.amr.floosy.domain.model.AdminFee
+import com.amr.floosy.domain.model.BalanceAlert
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.BankMovement
 import com.amr.floosy.domain.model.CentralCard
 import com.amr.floosy.domain.model.CentralManual
 import com.amr.floosy.domain.model.CentralRule
 import com.amr.floosy.domain.model.InstallmentPlan
+import com.amr.floosy.domain.model.NearMiss
 import com.amr.floosy.domain.model.RequestMin
 import com.amr.floosy.domain.model.RequestTemplate
 import com.amr.floosy.domain.model.SalaryPost
 import com.amr.floosy.domain.model.SchedItem
+import com.amr.floosy.domain.model.SmsRule
 import com.amr.floosy.domain.model.TransferFee
 import com.amr.floosy.domain.model.VisaCard
 import org.json.JSONArray
@@ -244,6 +247,23 @@ object LegacyParsers {
                 }
                 if (result.isNotEmpty()) return result
             }
+            // صيغة SchedStore القديمة: مفاتيح مفهرسة n / id_i / t_i / m_i / d_i / r_i / e_i
+            val n = prefs.getInt("n", 0)
+            for (i in 0 until n) {
+                val id = prefs.getString("id_$i", "") ?: ""
+                if (id.isEmpty()) continue
+                result.add(
+                    SchedItem(
+                        id = id,
+                        text = prefs.getString("t_$i", "") ?: "",
+                        mode = prefs.getInt("m_$i", 0),
+                        dt = prefs.getString("d_$i", "") ?: "",
+                        repeat = prefs.getBoolean("r_$i", false),
+                        enabled = prefs.getBoolean("e_$i", true)
+                    )
+                )
+            }
+            if (result.isNotEmpty()) return result
         } catch (_: Exception) {
         }
         return result
@@ -280,6 +300,13 @@ object LegacyParsers {
                 }
                 if (result.isNotEmpty()) return result
             }
+            // صيغة RequestStore القديمة: n + t_i نصوص خام
+            val n = prefs.getInt("n", 0)
+            for (i in 0 until n) {
+                val text = prefs.getString("t_$i", "") ?: ""
+                if (text.isNotEmpty()) result.add(RequestTemplate(text = text))
+            }
+            if (result.isNotEmpty()) return result
         } catch (_: Exception) {
         }
         return result
@@ -335,6 +362,14 @@ object LegacyParsers {
                 }
                 if (result.isNotEmpty()) return result
             }
+            // صيغة CentralStore القديمة: n / id_i / nm_i
+            val n = prefs.getInt("n", 0)
+            for (i in 0 until n) {
+                val id = prefs.getString("id_$i", "") ?: ""
+                if (id.isEmpty()) continue
+                result.add(CentralCard(id = id, name = prefs.getString("nm_$i", "") ?: ""))
+            }
+            if (result.isNotEmpty()) return result
         } catch (_: Exception) {
         }
         return result
@@ -498,6 +533,136 @@ object LegacyParsers {
         } catch (_: Exception) {
         }
         return result
+    }
+
+    // ---------- Legacy indexed stores (rescue keys) ----------
+
+    /** صيغة SchedStore.sched_seen: StringSet بالمفتاح "s". */
+    fun parseStringSet(prefs: SharedPreferences, key: String = "s"): List<String> {
+        return try {
+            prefs.getStringSet(key, emptySet())?.filter { it.isNotEmpty() } ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** صيغة SchedStore.sched_done: نص "log" بأسطر key=timestamp. */
+    fun parseSchedDoneLog(prefs: SharedPreferences): List<Pair<String, Long>> {
+        val out = mutableListOf<Pair<String, Long>>()
+        try {
+            val log = prefs.getString("log", "") ?: ""
+            for (line in log.split("\n")) {
+                val eq = line.indexOf('=')
+                if (eq <= 0) continue
+                val key = line.substring(0, eq).trim()
+                if (key.isEmpty()) continue
+                val at = line.substring(eq + 1).trim().toLongOrNull() ?: 0L
+                out.add(key to at)
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    /** صيغة NearMissStore: n / id_i / sc_i / rl_i / bd_i / st_i. */
+    fun parseNearMiss(prefs: SharedPreferences): List<NearMiss> {
+        val out = mutableListOf<NearMiss>()
+        try {
+            val n = prefs.getInt("n", 0)
+            for (i in 0 until n) {
+                val id = prefs.getString("id_$i", "") ?: ""
+                if (id.isEmpty()) continue
+                out.add(
+                    NearMiss(
+                        id = id,
+                        scope = prefs.getString("sc_$i", "") ?: "",
+                        ruleId = prefs.getString("rl_$i", "") ?: "",
+                        body = prefs.getString("bd_$i", "") ?: "",
+                        stamp = prefs.getLong("st_$i", 0L)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    /** صيغة BalanceAlertsStore: n / id_i / bk_i / ac_i / am_i (longBits للـdouble). */
+    fun parseBalanceAlerts(prefs: SharedPreferences): List<BalanceAlert> {
+        val out = mutableListOf<BalanceAlert>()
+        try {
+            val n = prefs.getInt("n", 0)
+            for (i in 0 until n) {
+                val id = prefs.getString("id_$i", "") ?: ""
+                if (id.isEmpty()) continue
+                val bits = prefs.getLong("am_$i", java.lang.Double.doubleToLongBits(0.0))
+                out.add(
+                    BalanceAlert(
+                        id = id,
+                        bank = prefs.getString("bk_$i", "") ?: "",
+                        account = prefs.getString("ac_$i", "") ?: "",
+                        amount = java.lang.Double.longBitsToDouble(bits)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    /** صيغة BankCardsStore.loadRules (rl_<cardId>): n / id_i / t_i / k_i. */
+    fun parseSmsRules(
+        prefs: SharedPreferences,
+        cardId: String,
+        defaultKind: String = "إضافة"
+    ): List<SmsRule> {
+        val out = mutableListOf<SmsRule>()
+        try {
+            val n = prefs.getInt("n", 0)
+            for (i in 0 until n) {
+                val id = prefs.getString("id_$i", "") ?: ""
+                if (id.isEmpty()) continue
+                val kind = prefs.getString("k_$i", "")?.takeIf { it.isNotEmpty() } ?: defaultKind
+                out.add(
+                    SmsRule(
+                        id = id,
+                        cardId = cardId,
+                        text = prefs.getString("t_$i", "") ?: "",
+                        kind = kind,
+                        created = 0L
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    /** صيغة CentralStore.loadRules (cnrl_<id>): n / id_i / t_i / k_i. */
+    fun parseCentralRulesIndexed(
+        prefs: SharedPreferences,
+        centralCardId: String,
+        defaultKind: String = "خصم"
+    ): List<CentralRule> {
+        val out = mutableListOf<CentralRule>()
+        try {
+            val n = prefs.getInt("n", 0)
+            for (i in 0 until n) {
+                val id = prefs.getString("id_$i", "") ?: ""
+                if (id.isEmpty()) continue
+                val kind = prefs.getString("k_$i", "")?.takeIf { it.isNotEmpty() } ?: defaultKind
+                out.add(
+                    CentralRule(
+                        id = id,
+                        centralCardId = centralCardId,
+                        text = prefs.getString("t_$i", "") ?: "",
+                        kind = kind
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
     }
 
     // ---------- helpers ----------

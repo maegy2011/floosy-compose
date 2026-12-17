@@ -7,10 +7,12 @@ import com.amr.floosy.data.local.MIGRATION_1_2
 import com.amr.floosy.data.local.MIGRATION_2_3
 import com.amr.floosy.data.local.MIGRATION_3_4
 import com.amr.floosy.data.local.MIGRATION_4_5
+import com.amr.floosy.data.local.MIGRATION_5_6
 import com.amr.floosy.data.local.dao.AdminFeeDao
 import com.amr.floosy.data.local.dao.BalanceAlertDao
 import com.amr.floosy.data.local.dao.BankCardDao
 import com.amr.floosy.data.local.dao.BankMovementDao
+import com.amr.floosy.data.local.dao.BankTileDao
 import com.amr.floosy.data.local.dao.CentralCardDao
 import com.amr.floosy.data.local.dao.CentralManualDao
 import com.amr.floosy.data.local.dao.CentralRuleDao
@@ -47,7 +49,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): FloosyDatabase =
         Room.databaseBuilder(context, FloosyDatabase::class.java, "floosy.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
 
     @Provides fun provideBankCardDao(db: FloosyDatabase): BankCardDao = db.bankCardDao()
@@ -76,4 +78,5 @@ object DatabaseModule {
     @Provides fun provideCardTextDao(db: FloosyDatabase): CardTextDao = db.cardTextDao()
     @Provides fun provideDebtTemplateDao(db: FloosyDatabase): DebtTemplateDao = db.debtTemplateDao()
     @Provides fun provideVisaMonthOpDao(db: FloosyDatabase): VisaMonthOpDao = db.visaMonthOpDao()
+    @Provides fun provideBankTileDao(db: FloosyDatabase): BankTileDao = db.bankTileDao()
 }

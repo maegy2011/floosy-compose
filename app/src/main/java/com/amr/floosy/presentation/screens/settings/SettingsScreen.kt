@@ -1,8 +1,6 @@
 package com.amr.floosy.presentation.screens.settings
 
 import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -47,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +52,7 @@ import androidx.lifecycle.viewModelScope
 import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.data.settings.AppPreferences
+import com.amr.floosy.data.sms.SmsPerm
 import com.amr.floosy.data.settings.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -86,10 +84,6 @@ class SettingsViewModel @Inject constructor(
     }
 }
 
-private fun hasSmsPermission(context: Context): Boolean =
-    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
-        PackageManager.PERMISSION_GRANTED
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
@@ -100,15 +94,26 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
     val pageColor = rememberPageColor("settings")
 
     val context = LocalContext.current
-    var smsGranted by remember { mutableStateOf(hasSmsPermission(context)) }
-    val smsLauncher = rememberLauncherForActivityResult(
+    var missingPerms by remember {
+        mutableStateOf(SmsPerm.missingSmsPermissions(context))
+    }
+    val receiveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        smsGranted = granted
+    ) { _ ->
+        missingPerms = SmsPerm.missingSmsPermissions(context)
+    }
+    val readLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        missingPerms = SmsPerm.missingSmsPermissions(context)
+        // بعد قراءة الرسايل نطلب استقبال الرسايل لو لسه ناقص (نظير SmsPerm.ensure القديم).
+        if (Manifest.permission.RECEIVE_SMS in missingPerms) {
+            receiveLauncher.launch(Manifest.permission.RECEIVE_SMS)
+        }
     }
     // تحديث الحالة عند العودة للشاشة (لو الإذن اتغيّر من إعدادات النظام)
     LaunchedEffect(Unit) {
-        smsGranted = hasSmsPermission(context)
+        missingPerms = SmsPerm.missingSmsPermissions(context)
     }
 
     Scaffold(
@@ -311,16 +316,41 @@ fun SettingsScreen(onBack: () -> Unit, onNavigate: (String) -> Unit = {}) {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "حالة الإذن: " + if (smsGranted) "ممنوح" else "غير ممنوح",
+                        "حالة الإذن: " + if (missingPerms.isEmpty()) "ممنوح" else "غير ممنوح",
                         style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "قراءة الرسائل: " +
+                            if (SmsPerm.hasSmsPermission(context)) "ممنوح" else "غير ممنوح",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "استقبال الرسائل: " +
+                            if (SmsPerm.hasReceiveSmsPermission(context)) "ممنوح" else "غير ممنوح",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
-                        onClick = { smsLauncher.launch(Manifest.permission.READ_SMS) },
-                        enabled = !smsGranted,
+                        onClick = {
+                            when {
+                                Manifest.permission.READ_SMS in missingPerms ->
+                                    readLauncher.launch(Manifest.permission.READ_SMS)
+                                Manifest.permission.RECEIVE_SMS in missingPerms ->
+                                    receiveLauncher.launch(Manifest.permission.RECEIVE_SMS)
+                            }
+                        },
+                        enabled = missingPerms.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (smsGranted) "الإذن ممنوح" else "منح إذن قراءة الرسائل")
+                        Text(
+                            if (missingPerms.isEmpty()) "الإذن ممنوح"
+                            else if (Manifest.permission.READ_SMS in missingPerms)
+                                "منح إذن قراءة الرسائل"
+                            else "منح إذن استقبال الرسائل"
+                        )
                     }
                 }
             }

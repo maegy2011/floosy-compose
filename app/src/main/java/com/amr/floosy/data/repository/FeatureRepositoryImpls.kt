@@ -37,6 +37,7 @@ class SmsRuleRepositoryImpl @Inject constructor(
     override suspend fun insert(rule: SmsRule) = dao.insert(rule.toEntity())
     override suspend fun update(rule: SmsRule) = dao.update(rule.toEntity())
     override suspend fun deleteById(id: String) = dao.deleteById(id)
+    override suspend fun deleteByCard(cardId: String) = dao.deleteByCard(cardId)
 }
 
 class NearMissRepositoryImpl @Inject constructor(

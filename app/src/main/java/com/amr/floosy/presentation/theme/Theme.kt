@@ -67,6 +67,18 @@ private val DarkColorScheme = darkColorScheme(
     outline = OutlineDark,
 )
 
+/** وضع العرض المحفوظ (تلقائي/نهاري/ليلي) محوّل إلى داكن/فاتح — مصدر واحد لكل الشاشات. */
+@Composable
+fun rememberStoredDarkTheme(): Boolean {
+    val themeViewModel: ThemeViewModel = hiltViewModel()
+    val storedMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
+    return when (storedMode) {
+        ThemeMode.AUTO -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+}
+
 @Composable
 fun FloosyTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -75,13 +87,7 @@ fun FloosyTheme(
     content: @Composable () -> Unit,
 ) {
     // وضع العرض المحفوظ (تلقائي/نهاري/ليلي) من شاشة الإعدادات يتجاوز قيمة النظام افتراضيًا.
-    val themeViewModel: ThemeViewModel = hiltViewModel()
-    val storedMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
-    val storedDark = when (storedMode) {
-        ThemeMode.AUTO -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
+    val storedDark = rememberStoredDarkTheme()
     val useDark = if (followStoredPreference) storedDark else darkTheme
 
     val colorScheme = when {

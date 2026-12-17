@@ -15,6 +15,7 @@ interface SmsRuleRepository {
     suspend fun insert(rule: SmsRule)
     suspend fun update(rule: SmsRule)
     suspend fun deleteById(id: String)
+    suspend fun deleteByCard(cardId: String)
 }
 
 interface NearMissRepository {

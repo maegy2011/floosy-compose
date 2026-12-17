@@ -24,6 +24,14 @@ object SmsPerm {
             Manifest.permission.RECEIVE_SMS
         ) == PackageManager.PERMISSION_GRANTED
 
+    /** الأذونات الناقصة للرسايل: READ_SMS للقراءة و RECEIVE_SMS لوصول البث الجديد. */
+    fun missingSmsPermissions(context: Context): List<String> {
+        val out = ArrayList<String>(2)
+        if (!hasSmsPermission(context)) out.add(Manifest.permission.READ_SMS)
+        if (!hasReceiveSmsPermission(context)) out.add(Manifest.permission.RECEIVE_SMS)
+        return out
+    }
+
     fun hasNotificationPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
         return ContextCompat.checkSelfPermission(

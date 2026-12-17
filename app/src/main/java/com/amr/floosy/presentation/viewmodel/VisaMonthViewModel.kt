@@ -10,6 +10,7 @@ import com.amr.floosy.domain.engine.VisaMonthEngine
 import com.amr.floosy.domain.model.VisaCard
 import com.amr.floosy.domain.model.VisaMonthOp
 import com.amr.floosy.domain.repository.DebtTemplateRepository
+import com.amr.floosy.domain.repository.OpeningRepository
 import com.amr.floosy.domain.repository.VisaCardRepository
 import com.amr.floosy.domain.repository.VisaMonthOpRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -35,6 +36,7 @@ class VisaMonthViewModel @Inject constructor(
     private val repository: VisaCardRepository,
     private val monthOpRepository: VisaMonthOpRepository,
     private val debtTemplateRepository: DebtTemplateRepository,
+    private val openingRepository: OpeningRepository,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -125,8 +127,13 @@ class VisaMonthViewModel @Inject constructor(
                 _card.value = c
                 val account = c?.accountNo.orEmpty()
                 val periodStart = c?.periodStart ?: 0L
-                _notice.value = if (periodStart > 0L) "" else SmsCutoff.notice()
-                val cutoff = SmsCutoff.card(periodStart = periodStart, openingStart = 0L)
+                val openingStart = runCatching {
+                    openingRepository.getOnce(cardId)?.start ?: 0L
+                }.getOrDefault(0L)
+                // حد البطاقة الموحد (SmsCutoff.card): الافتتاحي ثم الفوترة ثم 180 يوم،
+                // والإشعار يظهر فقط لما يكونش فيه أي تاريخ متظبط (cardSet).
+                _notice.value = if (SmsCutoff.cardSet(periodStart, openingStart)) "" else SmsCutoff.notice()
+                val cutoff = SmsCutoff.card(periodStart = periodStart, openingStart = openingStart)
                 val msgs = withContext(Dispatchers.IO) {
                     SmsReader.invalidate()
                     SmsReader.read(appContext, cutoff)

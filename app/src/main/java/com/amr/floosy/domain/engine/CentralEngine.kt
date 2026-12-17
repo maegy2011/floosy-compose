@@ -254,6 +254,41 @@ object CentralEngine {
     fun hasSalary(posts: List<SalaryPost>, ref: MonthRef): Boolean =
         salaryStamp(posts, ref) > 0L
 
+    /**
+     * تنبيه موعد تسجيل المرتب — نظير CentralSalary.needMonth القديم:
+     * جدول مرتب السنة الحالية 12 صفاً (شهر/تاريخ/مبلغ). نبحث عن الصف اللي تاريخه
+     * (يوم-شهر) يطابق تاريخ اليوم ومبلغه لسه فاضي (لم يُسجَّل) فنرجع اسم شهره،
+     * وإلا null. في نموذج Kotlin الجدول مبني من سجلات SalaryPost فالصف الفاضي
+     * مبلغه يظهر كسجل بمبلغ صفر وتاريخ محفوظ (نفس مفهوم «شهر معلّق»).
+     */
+    fun needMonth(posts: List<SalaryPost>, now: Long = System.currentTimeMillis()): String? {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now
+        val year = cal.get(Calendar.YEAR)
+        val todayKey = String.format(
+            Locale.US, "%02d-%02d",
+            cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1
+        )
+        for (i in 0..11) {
+            val ref = MonthRef(year, i)
+            val post = posts.firstOrNull { p ->
+                val t = parseDate(p.dateTime)
+                t > 0L && inMonth(t, ref)
+            } ?: continue
+            // المبلغ المسجل يعني المرتب اتسجل خلاص → مش مطلوب
+            if (post.amount != 0.0) continue
+            val t = parseDate(post.dateTime)
+            val c = Calendar.getInstance()
+            c.timeInMillis = t
+            val key = String.format(
+                Locale.US, "%02d-%02d",
+                c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1
+            )
+            if (key == todayKey) return MONTHS[i]
+        }
+        return null
+    }
+
     // ─── الرسايل والقواعد ───
 
     private val P_AMOUNT = Regex("(?:بمبلغ|مبلغ|بقيمة|بمقدار)\\s*([\\d,]+(?:\\.\\d+)?)")

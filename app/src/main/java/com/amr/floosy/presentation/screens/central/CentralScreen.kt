@@ -1,5 +1,6 @@
 package com.amr.floosy.presentation.screens.central
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -85,6 +87,7 @@ fun CentralScreen(
     val manuals by viewModel.manuals.collectAsStateWithLifecycle()
     val opening by viewModel.opening.collectAsStateWithLifecycle()
     val salaryPosts by viewModel.salaryPosts.collectAsStateWithLifecycle()
+    val needMonthName by viewModel.needMonthName.collectAsStateWithLifecycle()
     val balanceAlerts by viewModel.balanceAlerts.collectAsStateWithLifecycle()
     val salaryGapsMsg by viewModel.salaryGapsMessage.collectAsStateWithLifecycle()
     val smsMessages by viewModel.smsMessages.collectAsStateWithLifecycle()
@@ -134,12 +137,24 @@ fun CentralScreen(
         CentralEngine.salaryDay(salaryPosts, ref)
     }
     val monthName = remember(ref) { CentralEngine.MONTHS.getOrNull(ref.month).orEmpty() }
+    val isCurrentMonth = ref.year == today.year && ref.month == today.month
+    // تنبيه تسجيل المرتب (نظير CentralBankActivity): في الشهر الحالي الأولوية
+    // لـneedMonth (تاريخ اليوم وصل ومبلغه فاضي)، وإلا اسم الشهر المعروض لو مرتبه ناقص.
+    val salaryNoticeMonth = remember(
+        needMonthName, isCurrentMonth, summary.salaryMissing, monthName
+    ) {
+        when {
+            isCurrentMonth && !needMonthName.isNullOrBlank() -> needMonthName
+            summary.salaryMissing && monthName.isNotBlank() -> monthName
+            else -> null
+        }
+    }
     val activeAlerts = remember(balanceAlerts, summary.total) {
         balanceAlerts.filter { CentralEngine.alertHit(it, summary.total) }
     }
-    LaunchedEffect(summary.salaryMissing, monthName) {
-        if (summary.salaryMissing && monthName.isNotBlank()) {
-            viewModel.ensureSalaryRequest(monthName)
+    LaunchedEffect(salaryNoticeMonth) {
+        if (!salaryNoticeMonth.isNullOrBlank()) {
+            viewModel.ensureSalaryRequest(salaryNoticeMonth)
         }
     }
     val canNext = remember(ref, today) {
@@ -297,14 +312,15 @@ fun CentralScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
-                            if (monthName.isNotBlank()) {
-                                Text(
-                                    "برجاء تسجيل مرتب شهر $monthName" +
-                                        if (summary.currentMonth) " (الشهر الحالي)" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
+                        }
+                        if (!salaryNoticeMonth.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "برجاء تسجيل مرتب شهر $salaryNoticeMonth" +
+                                    if (summary.currentMonth) " (الشهر الحالي)" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
                 }
@@ -668,6 +684,7 @@ private fun OpeningSettingsCard(
     onClearBalance: () -> Unit,
     onClearStart: () -> Unit
 ) {
+    val context = LocalContext.current
     var balanceText by remember(openingBalance) {
         mutableStateOf(if (openingBalance != 0.0) String.format(Locale.US, "%.2f", openingBalance) else "")
     }
@@ -773,10 +790,27 @@ private fun OpeningSettingsCard(
             initialMillis = stampToUtcMillis(openingStart),
             onDismiss = { showStartPicker = false },
             onPick = { millis ->
-                val stamp = utcMillisToLocalNoon(millis)
-                startText = CentralEngine.fmt(stamp, CentralEngine.FMT)
-                startError = null
-                onSaveStart(stamp)
+                // اختيار اليوم ثم الساعة (نظير DateTimeUi.pick القديم)
+                val datePart = utcMillisToDateStr(millis)
+                val cal = Calendar.getInstance()
+                if (openingStart > 0L) {
+                    cal.timeInMillis = openingStart
+                } else {
+                    cal.set(Calendar.HOUR_OF_DAY, 12)
+                    cal.set(Calendar.MINUTE, 0)
+                }
+                TimePickerDialog(
+                    context,
+                    { _, hour, minute ->
+                        val stamp = dateTimeStamp(datePart, hour, minute)
+                        startText = CentralEngine.fmt(stamp, CentralEngine.FMT)
+                        startError = null
+                        onSaveStart(stamp)
+                    },
+                    cal.get(Calendar.HOUR_OF_DAY),
+                    cal.get(Calendar.MINUTE),
+                    true
+                ).show()
             }
         )
     }
@@ -853,6 +887,7 @@ private fun ManualDialog(
     initialPurpose: String = "",
     title: String = "إضافة حركة يدوية"
 ) {
+    val context = LocalContext.current
     var amountText by remember {
         mutableStateOf(
             initialAmount?.let { String.format(Locale.US, "%.2f", Math.abs(it)) } ?: ""
@@ -944,7 +979,27 @@ private fun ManualDialog(
             initialMillis = dateToUtcMillis(dateTime),
             onDismiss = { showPicker = false },
             onPick = { millis ->
-                dateTime = utcMillisToDateStr(millis) + " 12:00"
+                // اختيار اليوم ثم الساعة (نظير DateTimeUi.pick القديم)
+                val datePart = utcMillisToDateStr(millis)
+                val cal = Calendar.getInstance()
+                if (CentralEngine.flat(dateTime).contains(" ")) {
+                    val t = CentralEngine.parseDate(dateTime)
+                    if (t > 0L) cal.timeInMillis = t
+                } else {
+                    cal.set(Calendar.HOUR_OF_DAY, 12)
+                    cal.set(Calendar.MINUTE, 0)
+                }
+                TimePickerDialog(
+                    context,
+                    { _, hour, minute ->
+                        dateTime = String.format(
+                            Locale.US, "%s %02d:%02d", datePart, hour, minute
+                        )
+                    },
+                    cal.get(Calendar.HOUR_OF_DAY),
+                    cal.get(Calendar.MINUTE),
+                    true
+                ).show()
             }
         )
     }
@@ -996,21 +1051,24 @@ private fun utcMillisToDateStr(millis: Long): String {
     )
 }
 
-/** منتصف نهار اليوم المختار بالتوقيت المحلي — يتجنب مشاكل الحدود بين المناطق الزمنية. */
-private fun utcMillisToLocalNoon(millis: Long): Long {
-    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-    utc.timeInMillis = millis
-    val cal = Calendar.getInstance()
-    cal.clear()
-    cal.set(
-        utc.get(Calendar.YEAR),
-        utc.get(Calendar.MONTH),
-        utc.get(Calendar.DAY_OF_MONTH),
-        12,
-        0,
-        0
-    )
-    return cal.timeInMillis
+/** طابع زمني بالتوقيت المحلي من تاريخ yyyy-MM-dd + ساعة ودقيقة (نظير DateTimeUi.pick). */
+private fun dateTimeStamp(dateStr: String, hour: Int, minute: Int): Long {
+    return try {
+        val p = dateStr.split("-")
+        val cal = Calendar.getInstance()
+        cal.clear()
+        cal.set(
+            p[0].toInt(),
+            p[1].toInt() - 1,
+            p[2].toInt(),
+            hour,
+            minute,
+            0
+        )
+        cal.timeInMillis
+    } catch (_: Exception) {
+        CentralEngine.parseDate("$dateStr 12:00")
+    }
 }
 
 private fun dateToUtcMillis(dt: String): Long? {
