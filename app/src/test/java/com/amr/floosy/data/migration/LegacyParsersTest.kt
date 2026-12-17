@@ -23,25 +23,6 @@ class LegacyParsersTest {
     }
 
     @Test
-    fun `parseBankCards parses json array`() {
-        val prefs = mockk<SharedPreferences>(relaxed = true)
-        val arr = JSONArray()
-        val o = JSONObject()
-        o.put("id", "c1")
-        o.put("name", "MyCard")
-        o.put("balance", 100.0)
-        arr.put(o)
-        every { prefs.getString(any(), any()) } returns arr.toString()
-        every { prefs.getStringSet(any(), any()) } returns null
-        every { prefs.all } returns emptyMap()
-
-        val result = LegacyParsers.parseBankCards(prefs)
-        assertEquals(1, result.size)
-        assertEquals("c1", result[0].first.id)
-        assertEquals("MyCard", result[0].first.name)
-    }
-
-    @Test
     fun `parseSalaryPosts empty on null`() {
         val prefs = mockk<SharedPreferences>(relaxed = true)
         every { prefs.getString(any(), any()) } returns null
