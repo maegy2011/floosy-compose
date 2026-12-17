@@ -1,6 +1,8 @@
 package com.amr.floosy.domain.engine
 
 import com.amr.floosy.data.sms.SmsRuleMatcher
+import com.amr.floosy.domain.model.BalanceAlert
+import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.InstallmentPlan
 import com.amr.floosy.domain.model.SmsRule
 import com.amr.floosy.domain.model.TransferFee
@@ -194,6 +196,57 @@ object BankAhliEngine {
 
     fun isVisa(accountType: String?): Boolean =
         accountType != null && accountType.contains(VISA_MARK)
+
+    /** Debit = مش مدفوع مقدمًا ومش فيزا (نظير isDebit في BankAhliActivity). */
+    fun isDebit(accountType: String?): Boolean =
+        !isPrepaid(accountType) && !isVisa(accountType)
+
+    // ─── تنبيهات الأرصدة المفلترة على البنك (نظير BalanceAlertsView.scoped) ───
+
+    data class ScopedAlert(val alert: BalanceAlert, val balance: Double)
+
+    fun scopeAlertMatch(bank: String?, scopeKey: String, label: String?): Boolean {
+        val b = bank?.trim().orEmpty()
+        if (b.isEmpty()) return false
+        if (b == scopeKey || (!label.isNullOrBlank() && b == label.trim())) return true
+        if (scopeKey == "central") {
+            return b == "المركزي" || b == "central" || b == "المركزى"
+        }
+        return false
+    }
+
+    /**
+     * تنبيهات النطاق المحققة فقط مع الرصيد المعروض لكل تنبيه:
+     * بلا حساب → إجمالي البنك المعروض؛ بحساب → رصيد الكارت المطابق لآخر أرقام الحساب.
+     */
+    fun scopedAlerts(
+        alerts: List<BalanceAlert>,
+        scopeKey: String,
+        label: String?,
+        cards: List<BankCard>,
+        cardBalances: Map<String, Double>,
+        bankBalance: Double
+    ): List<ScopedAlert> {
+        val out = ArrayList<ScopedAlert>()
+        for (a in alerts) {
+            if (!scopeAlertMatch(a.bank, scopeKey, label)) continue
+            val acc = a.account.filter { it in '0'..'9' }
+            val bal: Double
+            if (acc.isEmpty()) {
+                bal = bankBalance
+            } else {
+                val card = cards.firstOrNull { c ->
+                    val sameBank = c.bankId == scopeKey
+                    if (!sameBank) return@firstOrNull false
+                    val no = c.accountNo.trim()
+                    no.isNotEmpty() && (no.endsWith(acc) || acc.endsWith(no))
+                } ?: continue
+                bal = cardBalances[card.id] ?: card.balance
+            }
+            if (CentralEngine.alertHit(a, bal)) out.add(ScopedAlert(a, bal))
+        }
+        return out
+    }
 
     /** أنواع الحركات النقدية اللي تدخل الرصيد كالحركات اليدوية (isCashType القديم). */
     fun isCashType(type: String?): Boolean {

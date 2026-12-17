@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -99,7 +100,7 @@ import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     onNavigate: (String) -> Unit,
@@ -120,6 +121,10 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("floosy_ui", android.content.Context.MODE_PRIVATE)
+    }
+    var isList by remember { mutableStateOf(uiPrefs.getBoolean("cards_list", false)) }
     val haptic = LocalHapticFeedback.current
     val appVersion = remember {
         runCatching {
@@ -163,6 +168,38 @@ fun HomeScreen(
     val heroCards = remember(bankCards, visaCards) { buildHeroCards(bankCards, visaCards) }
     val safeIndex = if (heroCards.isEmpty()) 0 else heroIndex.coerceIn(0, heroCards.lastIndex)
 
+    fun handleTileClick(tile: HomeTile) {
+        val moving = movingTile
+        if (moving != null && !editMode) {
+            movingTile = null
+            if (moving.id != tile.id) {
+                val fromIdx = tiles.indexOfFirst { it.id == moving.id }
+                val toIdx = tiles.indexOfFirst { it.id == tile.id }
+                if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                    val delta = if (toIdx > fromIdx) 1 else -1
+                    val steps = abs(toIdx - fromIdx)
+                    scope.launch {
+                        repeat(steps) {
+                            viewModel.move(moving, delta)
+                            delay(140)
+                        }
+                    }
+                }
+            }
+        } else if (editMode) {
+            editingTile = tile
+            editTitle = tile.title
+            editIcon = tile.iconPath
+        } else {
+            val route = routeForTile(tile)
+            if (route != null) {
+                onNavigate(route)
+            } else {
+                scope.launch { snackbarHostState.showSnackbar("قريبًا") }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = pageBg,
         topBar = {
@@ -194,6 +231,15 @@ fun HomeScreen(
                         }
                     }) {
                         Icon(Icons.Filled.GridView, contentDescription = "الأقسام")
+                    }
+                    IconButton(onClick = {
+                        isList = !isList
+                        uiPrefs.edit().putBoolean("cards_list", isList).apply()
+                    }) {
+                        Icon(
+                            if (isList) Icons.Filled.GridView else Icons.Filled.ViewAgenda,
+                            contentDescription = if (isList) "عرض شبكة" else "عرض قايمة"
+                        )
                     }
                     IconButton(onClick = { onNavigate("settings") }) {
                         Icon(Icons.Filled.Settings, contentDescription = "الإعدادات")
@@ -348,6 +394,134 @@ fun HomeScreen(
                             modifier = Modifier.padding(8.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else if (isList) {
+                        tiles.forEach { tile ->
+                            val tileIndex = tiles.indexOfFirst { it.id == tile.id }
+                            val container = when (tile.type) {
+                                HomeViewModel.TYPE_REQUEST -> MaterialTheme.colorScheme.tertiaryContainer
+                                HomeViewModel.TYPE_BANK -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.primaryContainer
+                            }
+                            val sub = subtitleFor(tile)
+                            val tileBadge = when (tile.type) {
+                                HomeViewModel.TYPE_REQUEST -> badge
+                                HomeViewModel.TYPE_BANK ->
+                                    if (tile.refId.isNotBlank()) bankBadges[tile.refId] ?: 0 else 0
+                                else -> 0
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(60.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(container)
+                                    .then(
+                                        if (movingTile?.id == tile.id) {
+                                            Modifier.border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.primary,
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                        } else Modifier
+                                    )
+                                    .combinedClickable(
+                                        onClick = { handleTileClick(tile) },
+                                        onLongClick = {
+                                            if (!editMode) {
+                                                haptic.performHapticFeedback(
+                                                    HapticFeedbackType.LongPress
+                                                )
+                                                longPressTile = tile
+                                            }
+                                        },
+                                        onLongClickLabel = "خيارات"
+                                    )
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = iconForTile(tile)),
+                                    contentDescription = tile.title,
+                                    modifier = Modifier.size(30.dp),
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = if (TileIcons.resFor(tile.iconPath) != 0) {
+                                        ColorFilter.tint(MaterialTheme.colorScheme.primary)
+                                    } else null
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tile.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (sub.isNotEmpty()) {
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (!editMode && tileBadge > 0) {
+                                    Text(
+                                        text = if (tileBadge > 99) "99+" else tileBadge.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                if (editMode) {
+                                    if (tileIndex > 0) {
+                                        MoveChip(
+                                            enabled = true,
+                                            icon = Icons.Filled.KeyboardArrowRight,
+                                            description = "تحريك لليمين",
+                                            onClick = { viewModel.move(tile, -1) }
+                                        )
+                                    }
+                                    if (tileIndex in 0 until tiles.lastIndex) {
+                                        MoveChip(
+                                            enabled = true,
+                                            icon = Icons.Filled.KeyboardArrowLeft,
+                                            description = "تحريك لليسار",
+                                            onClick = { viewModel.move(tile, 1) }
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            editingTile = tile
+                                            editTitle = tile.title
+                                            editIcon = tile.iconPath
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Edit,
+                                            contentDescription = "تعديل",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    if (!tile.locked) {
+                                        IconButton(
+                                            onClick = { deleteCandidate = tile },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = "حذف",
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         tiles.chunked(3).forEach { rowTiles ->
                             Row(

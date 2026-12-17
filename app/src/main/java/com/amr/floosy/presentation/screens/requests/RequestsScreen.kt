@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amr.floosy.domain.engine.RequestEngine
 import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.presentation.viewmodel.BalanceAlertViewModel
@@ -67,6 +68,7 @@ fun RequestsScreen(
     val error by viewModel.error.collectAsStateWithLifecycle()
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val min by viewModel.min.collectAsStateWithLifecycle()
+    val centralBalance by viewModel.centralBalance.collectAsStateWithLifecycle()
     val dueItems by schedViewModel.dueItems.collectAsStateWithLifecycle()
     val balanceAlerts by balanceViewModel.alerts.collectAsStateWithLifecycle()
     val pageColor = rememberPageColor("request")
@@ -83,6 +85,8 @@ fun RequestsScreen(
         // الشارة تُصفَّر عند فتح الصفحة فقط (نظير RequestStore.setSeen/setBadge في RequestActivity)
         viewModel.setSeen()
     }
+    // إعادة قراءة التثبيت بعد التحديث (بعد تنقية المثبتات الأقدم من 30 يومًا)
+    LaunchedEffect(alerts) { pins = loadPins(context) }
 
     val filtered = remember(alerts, query, pins) {
         val q = query.trim().lowercase(Locale.US)
@@ -222,6 +226,23 @@ fun RequestsScreen(
                                 else String.format(Locale.US, "%,.2f", m.threshold),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
+                            Text(
+                                "الرصيد الحالي: " + String.format(Locale.US, "%,.2f", centralBalance),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (RequestEngine.shouldShow(
+                                    m.threshold, centralBalance, m.dismissed,
+                                    m.hasDismissed, m.snoozedUntil, now
+                                )
+                            ) {
+                                Text(
+                                    "الرصيد تحت الحد الأدنى",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                             if (snoozed) {
                                 Text(
                                     "مؤجل حتى " + java.text.SimpleDateFormat(

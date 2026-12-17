@@ -1,6 +1,11 @@
 package com.amr.floosy.presentation.screens.pagesettings
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,11 +50,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -59,11 +67,21 @@ import com.amr.floosy.R
 import com.amr.floosy.data.backup.ScreenBackupManager
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.SmsRule
+import com.amr.floosy.presentation.components.CardImage
+import com.amr.floosy.presentation.components.CardImageStore
+import com.amr.floosy.presentation.components.CardPhotoPicker
+import com.amr.floosy.presentation.components.CropStudio
 import com.amr.floosy.presentation.screens.bankcards.CardOpeningSection
 import com.amr.floosy.presentation.theme.PageColors
+import com.amr.floosy.presentation.viewmodel.BankTileAccount
 import com.amr.floosy.presentation.viewmodel.BankTileInfo
 import com.amr.floosy.presentation.viewmodel.PageSettingsViewModel
 import com.amr.floosy.presentation.viewmodel.ScreenBackupViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 /** اسم الصفحة: أسماء خاصة بالصفحات غير الملونة ثم الرجوع لمكتبة ألوان الصفحات. */
 private fun pageTitle(key: String): String = when (key) {
@@ -242,12 +260,20 @@ fun PageSettingsScreen(
 
             // ─── بيانات البنك: الاسم والأيقونة والحسابات (نظير BankInfoCardUi) ───
             bankTile?.let { tile ->
+                val fixedBank = pageKey == "central" || pageKey == "ahli" ||
+                    pageKey == "alahli" || pageKey == "bank_ahli"
                 BankTileCard(
                     tile = tile,
                     pageKey = pageKey,
-                    onRename = { viewModel.renameBankTile(it) },
-                    onAddAccount = { viewModel.addBankTileAccount() },
-                    onDeleteAccount = { viewModel.deleteBankTileAccount(it) },
+                    fixedBank = fixedBank,
+                    onSave = { name, accounts, removedOld ->
+                        viewModel.commitBankTile(name, accounts, removedOld)
+                    },
+                    onSetIcon = { viewModel.setBankTileIcon(it) },
+                    onClearIcon = { viewModel.clearBankTileIcon() },
+                    onReset = { viewModel.resetBankTile() },
+                    onClearData = { viewModel.resetBankTile() },
+                    onPurge = { viewModel.purgeBankTile(onDone = onBack) },
                 )
             }
 
@@ -710,16 +736,86 @@ fun PageSettingsScreen(
 
 // ─── كارت بيانات البنك: الاسم والأيقونة والحسابات (نظير BankInfoCardUi) ───
 
+/** إجراء تأكيد داخل كارت بيانات البنك (نظير BankInfoCardParts.confirm). */
+private data class BankTileConfirm(
+    val title: String,
+    val message: String,
+    val ok: String,
+    val onOk: () -> Unit,
+)
+
+/** حفظ صورة PNG في filesDir وإرجاع مسارها المطلق (نظير CropSaver.save mode=1). */
+private fun savePngFile(context: android.content.Context, bitmap: Bitmap, name: String): String {
+    val safe = if (name.endsWith(".png")) name else "$name.png"
+    val out = File(context.filesDir, safe)
+    FileOutputStream(out).use { stream ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+    }
+    return out.absolutePath
+}
+
 @Composable
 private fun BankTileCard(
     tile: BankTileInfo,
     pageKey: String,
-    onRename: (String) -> Unit = {},
-    onAddAccount: () -> Unit = {},
-    onDeleteAccount: (Int) -> Unit = {},
+    fixedBank: Boolean,
+    onSave: (String, List<BankTileAccount>, List<String>) -> Unit,
+    onSetIcon: (String) -> Unit,
+    onClearIcon: () -> Unit,
+    onReset: () -> Unit,
+    onClearData: () -> Unit,
+    onPurge: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val central = pageKey == "central"
+
     var editing by remember(tile.id) { mutableStateOf(false) }
     var nameDraft by remember(tile.id, tile.name) { mutableStateOf(tile.name) }
+    var accountsDraft by remember(tile.id, tile.accounts) { mutableStateOf(tile.accounts) }
+    var confirm by remember { mutableStateOf<BankTileConfirm?>(null) }
+    var photoIndex by remember { mutableStateOf<Int?>(null) }
+    var pendingIcon by remember { mutableStateOf<Bitmap?>(null) }
+
+    // اختيار صورة أيقونة البنك ثم قصّها دائرة (نظير CropStudioActivity mode=1)
+    val iconLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) { CardImageStore.decodeUri(context, uri) }
+                if (bmp != null) pendingIcon = bmp
+            }
+        }
+    }
+
+    fun startEditing() {
+        nameDraft = tile.name
+        accountsDraft = if (tile.accounts.isEmpty()) listOf(BankTileAccount()) else tile.accounts
+        editing = true
+    }
+
+    fun finishEditing() {
+        val oldNos = tile.accounts.map { it.accountNo.trim() }.filter { it.isNotBlank() }
+        val newNos = accountsDraft.map { it.accountNo.trim() }.filter { it.isNotBlank() }.toSet()
+        val gone = oldNos.filter { it !in newNos }.distinct()
+        val doSave = {
+            onSave(nameDraft.trim(), accountsDraft, gone)
+            editing = false
+        }
+        if (gone.isEmpty()) {
+            doSave()
+        } else {
+            confirm = BankTileConfirm(
+                title = "تغيير رقم الحساب",
+                message = "الأرقام دي هتتمسح بحساباتها: ${gone.joinToString("، ")}" +
+                    "\nمتأكد من التغيير؟",
+                ok = "تغيير",
+                onOk = doSave,
+            )
+        }
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -745,20 +841,6 @@ private fun BankTileCard(
                         )
                     }
                 }
-                IconButton(onClick = {
-                    if (editing) {
-                        if (nameDraft.isNotBlank()) onRename(nameDraft)
-                        editing = false
-                    } else {
-                        nameDraft = tile.name
-                        editing = true
-                    }
-                }) {
-                    Icon(
-                        imageVector = if (editing) Icons.Filled.Check else Icons.Filled.Edit,
-                        contentDescription = if (editing) "حفظ اسم البنك" else "تعديل بيانات البنك",
-                    )
-                }
             }
             if (editing) {
                 OutlinedTextField(
@@ -768,74 +850,242 @@ private fun BankTileCard(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            iconLauncher.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        },
+                    ) { Text("تغيير أيقونة البنك") }
+                    if (tile.iconPath.isNotBlank()) {
+                        TextButton(onClick = {
+                            confirm = BankTileConfirm(
+                                title = "مسح الأيقونة",
+                                message = "مسح صورة الأيقونة والرجوع للافتراضية؟",
+                                ok = "مسح",
+                                onOk = { onClearIcon() },
+                            )
+                        }) { Text("مسح الأيقونة") }
+                    }
+                }
             }
-            if (tile.accounts.isNotEmpty()) {
+            if (accountsDraft.isNotEmpty() || editing) {
                 Text(
-                    "الحسابات (${tile.accounts.size})",
+                    if (editing) "الحسابات (${accountsDraft.size})"
+                    else "الحسابات (${tile.accounts.size})",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                for ((index, acc) in tile.accounts.withIndex()) {
+            }
+            if (editing) {
+                for ((index, acc) in accountsDraft.withIndex()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                acc.accountNo.ifBlank { "—" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
+                        OutlinedTextField(
+                            value = acc.accountNo,
+                            onValueChange = { raw ->
+                                val clean = raw.filter { it in '0'..'9' }
+                                accountsDraft = accountsDraft.toMutableList().also {
+                                    it[index] = it[index].copy(accountNo = clean)
+                                }
+                            },
+                            label = { Text("رقم الحساب") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { photoIndex = index }) {
+                            Text(if (acc.imagePath.isBlank()) "صورة" else "تغيير الصورة")
+                        }
+                        IconButton(onClick = {
+                            accountsDraft = accountsDraft.filterIndexed { i, _ -> i != index }
+                        }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "حذف هذا الحساب",
+                                tint = MaterialTheme.colorScheme.error,
                             )
-                            if (acc.imagePath.isNotBlank()) {
-                                Text(
-                                    "صورة محفوظة",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (acc.imagePath.isNotBlank()) {
-                            val bmp = remember(acc.imagePath) {
-                                runCatching {
-                                    BitmapFactory.decodeFile(acc.imagePath)?.asImageBitmap()
-                                }.getOrNull()
-                            }
-                            if (bmp != null) {
-                                Image(
-                                    bitmap = bmp,
-                                    contentDescription = "صورة الحساب",
-                                    modifier = Modifier.size(40.dp, 24.dp),
-                                )
-                            }
-                        }
-                        if (editing) {
-                            IconButton(onClick = { onDeleteAccount(index) }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = "حذف هذا الحساب",
-                                )
-                            }
                         }
                     }
                 }
-            } else {
+                if (!central) {
+                    TextButton(
+                        onClick = {
+                            accountsDraft = accountsDraft + BankTileAccount()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("حساب جديد")
+                    }
+                }
+            } else if (tile.accounts.isEmpty()) {
                 Text(
                     "لا توجد حسابات مسجلة — اضغط تعديل لإضافة حساب",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            if (editing) {
-                TextButton(
-                    onClick = onAddAccount,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("إضافة حساب")
+            } else {
+                for (acc in tile.accounts) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            acc.accountNo.ifBlank { "—" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (acc.imagePath.isNotBlank()) {
+                            CardImage(
+                                image = acc.imagePath,
+                                contentDescription = "صورة الحساب",
+                                modifier = Modifier
+                                    .size(40.dp, 24.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                                placeholder = "",
+                            )
+                        }
+                    }
                 }
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = {
+                    if (editing) finishEditing() else startEditing()
+                }) {
+                    Icon(
+                        imageVector = if (editing) Icons.Filled.Check else Icons.Filled.Edit,
+                        contentDescription = if (editing) "حفظ بيانات البنك" else "تعديل بيانات البنك",
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (editing) "حفظ" else "تعديل")
+                }
+                TextButton(onClick = {
+                    confirm = BankTileConfirm(
+                        title = "عودة للافتراضي",
+                        message = "مسح بيانات الكارت والصور والعودة للوضع الافتراضي؟",
+                        ok = "عودة",
+                        onOk = {
+                            editing = false
+                            onReset()
+                        },
+                    )
+                }) { Text("العودة للافتراضي") }
+            }
+            if (fixedBank) {
+                OutlinedButton(
+                    onClick = {
+                        confirm = BankTileConfirm(
+                            title = "مسح بيانات البنك",
+                            message = "مسح بيانات هذا البنك وصوره؟ (البنك نفسه ثابت)",
+                            ok = "مسح",
+                            onOk = {
+                                editing = false
+                                onClearData()
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("مسح بيانات البنك") }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        confirm = BankTileConfirm(
+                            title = "حذف البنك",
+                            message = "حذف هذا البنك نهائيًا ببلاطته وحساباته وقواعده وعملياته وصوره؟",
+                            ok = "حذف",
+                            onOk = {
+                                editing = false
+                                onPurge()
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("حذف البنك نهائيًا") }
+            }
         }
+    }
+
+    // ─── قص أيقونة البنك دائرة (نظير CropStudioActivity mode=1) ───
+    pendingIcon?.let { bmp ->
+        CropStudio(
+            bitmap = bmp,
+            aspect = 1f,
+            circleMask = true,
+            title = "قص الأيقونة",
+            onCancel = { pendingIcon = null },
+            onDone = { cropped ->
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        savePngFile(
+                            context,
+                            cropped,
+                            "bankicon_${tile.id}_${System.currentTimeMillis()}"
+                        )
+                    }
+                    pendingIcon = null
+                    onSetIcon(saved)
+                }
+            },
+        )
+    }
+
+    // ─── صورة الحساب (نظير CropStudioActivity mode=0) ───
+    photoIndex?.let { index ->
+        val acc = accountsDraft.getOrNull(index)
+        if (acc != null) {
+            AlertDialog(
+                onDismissRequest = { photoIndex = null },
+                title = { Text("صورة الحساب") },
+                text = {
+                    CardPhotoPicker(
+                        image = acc.imagePath,
+                        fileName = "bankcard_${tile.id}_$index",
+                        onImageChanged = { saved ->
+                            accountsDraft = accountsDraft.toMutableList().also {
+                                if (index in it.indices) it[index] = it[index].copy(imagePath = saved)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { photoIndex = null }) { Text("تم") }
+                },
+            )
+        }
+    }
+
+    confirm?.let { spec ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(spec.title) },
+            text = { Text(spec.message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    spec.onOk()
+                }) { Text(spec.ok) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = null }) { Text("إلغاء") }
+            },
+        )
     }
 }
 

@@ -79,9 +79,11 @@ import com.amr.floosy.presentation.components.pageOnColor
 import com.amr.floosy.presentation.components.rememberPageBackground
 import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.presentation.screens.bankahli.BankAhliOpsSection
+import com.amr.floosy.presentation.screens.bankahli.ScopedBalanceAlertsCard
 import com.amr.floosy.presentation.screens.home.TileIcons
 import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.BadgeViewModel
+import com.amr.floosy.presentation.viewmodel.BalanceAlertViewModel
 import com.amr.floosy.presentation.viewmodel.MovementSummary
 import com.amr.floosy.presentation.viewmodel.calculateBankOps
 import com.amr.floosy.presentation.viewmodel.rememberFoldState
@@ -340,6 +342,7 @@ fun BankTemplateScreen(
 ) {
     val vm: BankTemplateViewModel = hiltViewModel()
     val badgeVm: BadgeViewModel = hiltViewModel()
+    val balanceViewModel: BalanceAlertViewModel = hiltViewModel()
     val cards by vm.cards.collectAsStateWithLifecycle()
     val title by vm.title.collectAsStateWithLifecycle()
     val iconPath by vm.iconPath.collectAsStateWithLifecycle()
@@ -354,10 +357,24 @@ fun BankTemplateScreen(
     val debtByMonth by vm.debtByMonth.collectAsStateWithLifecycle()
     val loading by vm.opsLoading.collectAsStateWithLifecycle()
     val loadError by vm.opsError.collectAsStateWithLifecycle()
+    val allAlerts by balanceViewModel.alerts.collectAsStateWithLifecycle()
 
     LaunchedEffect(bankId) {
         vm.bind(bankId)
         badgeVm.markBankSeen(bankId)
+    }
+
+    val scopedAlerts = remember(allAlerts, cards, totalsByCard, title) {
+        val cardBalances = cards.associate { it.id to (totalsByCard[it.id] ?: it.balance) }
+        val bankBalance = cards.sumOf { totalsByCard[it.id] ?: it.balance }
+        BankAhliEngine.scopedAlerts(
+            alerts = allAlerts,
+            scopeKey = bankId,
+            label = title,
+            cards = cards,
+            cardBalances = cardBalances,
+            bankBalance = bankBalance,
+        )
     }
 
     val pageColor = rememberPageColor(PageColors.AHLI)
@@ -421,6 +438,11 @@ fun BankTemplateScreen(
                     key = "ahli_$bankId",
                     onRefresh = { vm.reloadNow() },
                 )
+            }
+            if (scopedAlerts.isNotEmpty()) {
+                item(key = "scoped_balance_alerts") {
+                    ScopedBalanceAlertsCard(scopedAlerts)
+                }
             }
             if (loading) {
                 item {
@@ -594,7 +616,8 @@ private fun TemplateCard(
             TemplateInfoRow(label = "نوع الحساب", value = card.accountType)
             if (card.bankId.isNotBlank()) TemplateInfoRow(label = "البنك", value = card.bankId)
             // ─── الرصيد السابق/المديونية الشهرية (نظير curByMonth/basePrev/debtByMonth) ───
-            if (BankAhliEngine.isPrepaid(card.accountType) && balancesByMonth.isNotEmpty()) {
+            if ((BankAhliEngine.isPrepaid(card.accountType) ||
+                    BankAhliEngine.isDebit(card.accountType)) && balancesByMonth.isNotEmpty()) {
                 val latest = balancesByMonth.keys.maxOrNull()
                 if (latest != null) {
                     TemplateInfoRow(

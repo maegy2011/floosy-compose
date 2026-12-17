@@ -25,7 +25,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +62,9 @@ import com.amr.floosy.presentation.components.rememberPageColor
 import com.amr.floosy.data.backup.BackupScope
 import com.amr.floosy.data.notification.FloosyNotifications
 import com.amr.floosy.domain.model.SchedItem
+import com.amr.floosy.presentation.components.FloosyFormat
 import com.amr.floosy.presentation.viewmodel.BackupViewModel
+import com.amr.floosy.presentation.viewmodel.BalanceAlertViewModel
 import com.amr.floosy.presentation.viewmodel.RequestViewModel
 import com.amr.floosy.presentation.viewmodel.SchedViewModel
 import kotlinx.coroutines.launch
@@ -65,6 +72,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /** إعدادات الريكوست: حد الرصيد + القوالب + الإشعارات المجدولة. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,11 +82,14 @@ fun RequestSettingsScreen(
     viewModel: RequestViewModel = hiltViewModel(),
     schedViewModel: SchedViewModel = hiltViewModel(),
     backupViewModel: BackupViewModel = hiltViewModel(),
+    balanceViewModel: BalanceAlertViewModel = hiltViewModel(),
 ) {
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val min by viewModel.min.collectAsStateWithLifecycle()
     val schedItems by schedViewModel.items.collectAsStateWithLifecycle()
     val backupState by backupViewModel.state.collectAsStateWithLifecycle()
+    val alerts by balanceViewModel.alerts.collectAsStateWithLifecycle()
+    val bankCards by balanceViewModel.cards.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val pageColor = rememberPageColor("request")
@@ -128,6 +139,16 @@ fun RequestSettingsScreen(
     var schedMode by remember { mutableStateOf(0) }
     var schedDt by remember { mutableStateOf("") }
     var schedRepeat by remember { mutableStateOf(false) }
+
+    // ─── تنبيه الأرصدة (نظير BalanceAlertsUi.card + BalanceAlertsForm) ───
+    var alertsOpen by remember { mutableStateOf(false) }
+    var alertBank by remember { mutableStateOf("") }
+    var alertAccount by remember { mutableStateOf("") }
+    var alertAmount by remember { mutableStateOf("") }
+    var alertBelow by remember { mutableStateOf(true) }
+    var alertBankExpanded by remember { mutableStateOf(false) }
+    var alertAccExpanded by remember { mutableStateOf(false) }
+    var alertError by remember { mutableStateOf("") }
 
     val openSchedDialog: (SchedItem?) -> Unit = { item ->
         editingSched = item
@@ -232,6 +253,211 @@ fun RequestSettingsScreen(
                                 viewModel.setDismissed(it, hasDismissed)
                             }
                         }) { Text("حفظ التجاهل") }
+                    }
+                }
+            }
+
+            // ─── تنبيه الأرصدة (نظير BalanceAlertsUi.card + BalanceAlertsForm) ───
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "تنبيه الأرصدة" + if (alerts.isNotEmpty()) " (${alerts.size})" else "",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { alertsOpen = !alertsOpen }) {
+                            Text(if (alertsOpen) "إخفاء" else "إضافة +")
+                        }
+                    }
+                    if (alertsOpen) {
+                        Text(
+                            "اتجاه التنبيه",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = alertBelow,
+                                onClick = { alertBelow = true },
+                                label = { Text("النزول تحت الحد") },
+                            )
+                            FilterChip(
+                                selected = !alertBelow,
+                                onClick = { alertBelow = false },
+                                label = { Text("الارتفاع فوق الحد") },
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val bankNames = bankCards
+                            .map { it.name.trim() }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        ExposedDropdownMenuBox(
+                            expanded = alertBankExpanded,
+                            onExpandedChange = { alertBankExpanded = it },
+                        ) {
+                            OutlinedTextField(
+                                value = alertBank,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("البنك") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = alertBankExpanded)
+                                },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(),
+                            )
+                            DropdownMenu(
+                                expanded = alertBankExpanded,
+                                onDismissRequest = { alertBankExpanded = false },
+                            ) {
+                                if (bankNames.isEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("أضف بطاقة بنك أولًا") },
+                                        onClick = {},
+                                        enabled = false,
+                                    )
+                                } else {
+                                    bankNames.forEach { name ->
+                                        DropdownMenuItem(
+                                            text = { Text(name) },
+                                            onClick = {
+                                                alertBank = name
+                                                alertBankExpanded = false
+                                                val opts = bankCards
+                                                    .filter { it.name.trim() == name }
+                                                    .map { it.accountNo.trim().takeLast(4) }
+                                                    .filter { it.isNotBlank() }
+                                                    .distinct()
+                                                if (alertAccount !in opts) {
+                                                    alertAccount = opts.firstOrNull().orEmpty()
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val accOptions = bankCards
+                            .filter { alertBank.isBlank() || it.name.trim() == alertBank }
+                            .map { it.accountNo.trim().takeLast(4) }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        ExposedDropdownMenuBox(
+                            expanded = alertAccExpanded,
+                            onExpandedChange = { alertAccExpanded = it },
+                        ) {
+                            OutlinedTextField(
+                                value = alertAccount,
+                                onValueChange = { alertAccount = it },
+                                label = { Text("رقم الحساب (آخر 4 أرقام)") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = alertAccExpanded)
+                                },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(),
+                            )
+                            DropdownMenu(
+                                expanded = alertAccExpanded,
+                                onDismissRequest = { alertAccExpanded = false },
+                            ) {
+                                if (accOptions.isEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("لا توجد حسابات") },
+                                        onClick = {},
+                                        enabled = false,
+                                    )
+                                } else {
+                                    accOptions.forEach { opt ->
+                                        DropdownMenuItem(
+                                            text = { Text(opt) },
+                                            onClick = {
+                                                alertAccount = opt
+                                                alertAccExpanded = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = alertAmount,
+                            onValueChange = { alertAmount = it },
+                            label = { Text("حد الرصيد") },
+                            singleLine = true,
+                            isError = alertError.isNotBlank(),
+                            supportingText = {
+                                if (alertError.isNotBlank()) Text(alertError)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val amount = FloosyFormat.latinDigits(alertAmount.trim())
+                                    .replace(",", "")
+                                    .toDoubleOrNull()
+                                if (alertBank.isBlank()) {
+                                    alertError = "اختر البنك أولًا"
+                                } else if (amount == null) {
+                                    alertError = "اكتب المبلغ بالأرقام"
+                                } else {
+                                    // موجب = تنبيه عند النزول تحت الحد، سالب = عند الارتفاع فوقه.
+                                    val signed = if (alertBelow) abs(amount) else -abs(amount)
+                                    balanceViewModel.add(alertBank, alertAccount, signed)
+                                    alertAmount = ""
+                                    alertError = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("حفظ التنبيه") }
+                        Spacer(Modifier.height(8.dp))
+                        if (alerts.isEmpty()) {
+                            Text(
+                                "لا توجد تنبيهات أرصدة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        for (alert in alerts) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        alert.bank.ifBlank { "—" } +
+                                            if (alert.account.isBlank()) "" else " · ${alert.account}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    val negative = alert.amount < 0
+                                    Text(
+                                        (if (negative) "↑" else "↓") + " " +
+                                            FloosyFormat.money(abs(alert.amount)) + " — " +
+                                            (if (negative) "تنبيه عند الارتفاع فوق الحد"
+                                            else "تنبيه عند النزول تحت الحد"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(onClick = { balanceViewModel.delete(alert.id) }) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "حذف التنبيه",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

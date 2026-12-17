@@ -1,8 +1,20 @@
 package com.amr.floosy.presentation.viewmodel
 
+import android.content.Context
 import com.amr.floosy.domain.model.VisaCard
+import com.amr.floosy.domain.repository.AdminFeeRepository
+import com.amr.floosy.domain.repository.BankMovementRepository
+import com.amr.floosy.domain.repository.DebtTemplateRepository
+import com.amr.floosy.domain.repository.InstallmentPlanRepository
+import com.amr.floosy.domain.repository.InstallmentPostedRepository
+import com.amr.floosy.domain.repository.OpeningRepository
+import com.amr.floosy.domain.repository.SmsRuleRepository
+import com.amr.floosy.domain.repository.TransferFeeRepository
+import com.amr.floosy.domain.repository.VisaMonthOpRepository
 import com.amr.floosy.domain.repository.VisaCardRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -11,13 +23,24 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
 @HiltViewModel
 class VisaCardViewModel @Inject constructor(
-    private val repository: VisaCardRepository
+    private val repository: VisaCardRepository,
+    private val movementRepository: BankMovementRepository? = null,
+    private val smsRuleRepository: SmsRuleRepository? = null,
+    private val adminFeeRepository: AdminFeeRepository? = null,
+    private val transferFeeRepository: TransferFeeRepository? = null,
+    private val openingRepository: OpeningRepository? = null,
+    private val installmentPlanRepository: InstallmentPlanRepository? = null,
+    private val installmentPostedRepository: InstallmentPostedRepository? = null,
+    private val visaMonthOpRepository: VisaMonthOpRepository? = null,
+    private val debtTemplateRepository: DebtTemplateRepository? = null,
+    @ApplicationContext private val appContext: Context? = null,
 ) : ViewModel() {
 
     val cards: StateFlow<List<VisaCard>> = repository.getAll()
@@ -49,10 +72,56 @@ class VisaCardViewModel @Inject constructor(
     }
 
     fun delete(card: VisaCard) {
-        viewModelScope.launch { runCatching { repository.delete(card) } }
+        viewModelScope.launch { runCatching { cascadeDelete(card) } }
     }
 
     fun deleteById(id: String) {
-        viewModelScope.launch { runCatching { repository.deleteById(id) } }
+        viewModelScope.launch {
+            runCatching {
+                val card = repository.getById(id)
+                if (card != null) cascadeDelete(card) else repository.deleteById(id)
+            }
+        }
+    }
+
+    /** حذف كارت الفيزا وكل ما يتبعه (نظير BankCardsStore.delete القديمة). */
+    private suspend fun cascadeDelete(card: VisaCard) {
+        val id = card.id
+        runCatching { movementRepository?.deleteByCard(id) }
+        runCatching { smsRuleRepository?.deleteByCard(id) }
+        runCatching { adminFeeRepository?.delete(id) }
+        val feeKey = card.bankId.takeIf { it.isNotBlank() } ?: id
+        runCatching { transferFeeRepository?.deleteByBank(feeKey) }
+        runCatching { openingRepository?.delete(id) }
+        for (owner in listOf("A_$id", id)) {
+            val plans = runCatching {
+                installmentPlanRepository?.getByCard(owner)?.first()
+            }.getOrNull().orEmpty()
+            for (plan in plans) {
+                runCatching { installmentPostedRepository?.deleteByPlan(plan.id) }
+                runCatching { installmentPlanRepository?.deleteById(plan.id) }
+            }
+        }
+        runCatching { visaMonthOpRepository?.deleteByCard(id) }
+        runCatching { debtTemplateRepository?.deleteById(id) }
+        runCatching { deleteImageFile(card.image) }
+        runCatching {
+            appContext?.getSharedPreferences("dbt_$id", Context.MODE_PRIVATE)
+                ?.edit()?.clear()?.apply()
+        }
+        repository.delete(card)
+    }
+
+    /** حذف صورة الكارت من filesDir أو مسار مطلق. */
+    private fun deleteImageFile(path: String) {
+        val ctx = appContext ?: return
+        val raw = path.trim()
+        if (raw.isEmpty() || !raw.contains('.')) return
+        try {
+            val f = if (raw.startsWith("/")) File(raw) else File(ctx.filesDir, raw)
+            if (f.exists() && f.isFile) f.delete()
+        } catch (_: Exception) {
+            // مسار غير قابل للقراءة؛ تجاهله آمن
+        }
     }
 }

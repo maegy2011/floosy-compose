@@ -418,6 +418,56 @@ object CentralEngine {
         return out
     }
 
+    /**
+     * الرصيد اللحظي للمركزي (نظير RequestMinStore.currentBalance القديمة):
+     * قفل آخر مرتب مسجّل + المرتبات + الحركات اليدوية غير المرتب + الأقساط المنزلة
+     * + عمليات رسائل المركزي، كل واحدة داخل فترتها الزمنية حتى الآن.
+     */
+    fun currentBalance(
+        manuals: List<CentralManual>,
+        salaryPosts: List<SalaryPost>,
+        posted: List<InstallmentPosted>,
+        smsRows: List<CentralOpRow>,
+        now: Long = System.currentTimeMillis()
+    ): Double {
+        val posts = salaryPosts.mapNotNull { p ->
+            val t = parseDate(p.dateTime)
+            if (t > 0L) p to t else null
+        }.sortedBy { it.second }
+        if (posts.isEmpty()) return 0.0
+        var idx = -1
+        for (i in posts.indices) {
+            if (posts[i].second <= now) idx = i else break
+        }
+        if (idx < 0) return 0.0
+        var closing = 0.0
+        for (i in 0..idx) {
+            val st = posts[i].second
+            var en = if (i + 1 < posts.size) posts[i + 1].second - 1000L else now
+            if (en > now) en = now
+            if (en < st) continue
+            var sum = posts[i].first.amount
+            for (m in manuals) {
+                if (isSalaryType(m.purpose)) continue
+                val dd = parseDate(m.dateTime)
+                if (dd < st || dd > en) continue
+                sum += m.amount
+            }
+            for (p in posted) {
+                val dd = parseDate(p.dateTime)
+                if (dd < st || dd > en) continue
+                sum += p.amount
+            }
+            for (row in smsRows) {
+                if (row.error) continue
+                if (row.stamp < st || row.stamp > en) continue
+                sum += row.amount
+            }
+            closing += sum
+        }
+        return closing
+    }
+
     /** عدّاد معاينة القاعدة: (المطابق، القريب غير المطابق) من نصوص الرسايل. */
     fun rulePreview(ruleText: String?, bodies: List<String>): Pair<Int, Int> =
         SmsRuleMatcher.previewCount(ruleText, bodies) to

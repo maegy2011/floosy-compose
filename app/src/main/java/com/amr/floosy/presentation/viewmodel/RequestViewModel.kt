@@ -5,12 +5,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.amr.floosy.data.sms.SmsReader
 import com.amr.floosy.domain.engine.BadgeEngine
+import com.amr.floosy.domain.engine.CentralEngine
 import com.amr.floosy.domain.engine.RequestEngine
 import com.amr.floosy.domain.model.RequestMin
 import com.amr.floosy.domain.model.RequestTemplate
 import com.amr.floosy.domain.model.SmsIgnore
+import com.amr.floosy.domain.repository.CentralCardRepository
+import com.amr.floosy.domain.repository.CentralManualRepository
+import com.amr.floosy.domain.repository.CentralRuleRepository
+import com.amr.floosy.domain.repository.InstallmentPlanRepository
+import com.amr.floosy.domain.repository.InstallmentPostedRepository
+import com.amr.floosy.domain.repository.OpeningRepository
 import com.amr.floosy.domain.repository.RequestMinRepository
 import com.amr.floosy.domain.repository.RequestTemplateRepository
+import com.amr.floosy.domain.repository.SalaryPostRepository
+import com.amr.floosy.domain.repository.SchedItemRepository
 import com.amr.floosy.domain.repository.SmsIgnoreRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -43,6 +52,14 @@ class RequestViewModel @Inject constructor(
     private val templateRepository: RequestTemplateRepository,
     private val minRepository: RequestMinRepository,
     private val smsIgnoreRepository: SmsIgnoreRepository,
+    private val schedItemRepository: SchedItemRepository,
+    private val salaryPostRepository: SalaryPostRepository,
+    private val centralCardRepository: CentralCardRepository,
+    private val centralRuleRepository: CentralRuleRepository,
+    private val centralManualRepository: CentralManualRepository,
+    private val installmentPlanRepository: InstallmentPlanRepository,
+    private val installmentPostedRepository: InstallmentPostedRepository,
+    private val openingRepository: OpeningRepository,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -79,6 +96,10 @@ class RequestViewModel @Inject constructor(
     private val _newCount = MutableStateFlow(0)
     val newCount: StateFlow<Int> = _newCount.asStateFlow()
 
+    /** الرصيد اللحظي الحقيقي للمركزي (لتنبيه الحد الأدنى). */
+    private val _centralBalance = MutableStateFlow(0.0)
+    val centralBalance: StateFlow<Double> = _centralBalance.asStateFlow()
+
     private fun recountNew() {
         _newCount.value = BadgeEngine.newCount(_alerts.value.map { it.stamp }, _seen.value)
     }
@@ -97,10 +118,80 @@ class RequestViewModel @Inject constructor(
         _badge.value = safe
     }
 
-    /** إعادة حساب شارة "الجديد" من التنبيهات الحالية (نظير RequestBadge.refresh). */
+    /** إعادة حساب شارة "الجديد" + المستحق + الحد الأدنى (نظير RequestBadge.refresh). */
     fun refreshBadge() {
-        setBadge(BadgeEngine.count(_alerts.value.map { it.stamp }, _seen.value, 0, false))
-        recountNew()
+        viewModelScope.launch { recomputeBadge() }
+    }
+
+    private suspend fun recomputeBadge() {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val newAlerts = BadgeEngine.newCount(_alerts.value.map { it.stamp }, _seen.value)
+            _newCount.value = newAlerts
+            val ignores = runCatching { smsIgnoreRepository.getAll().first() }.getOrDefault(emptyList())
+            val dismissed = ignores.map { it.key }
+                .filter { it.startsWith(RequestEngine.SCHED_DONE_PREFIX) }
+                .map { it.removePrefix(RequestEngine.SCHED_DONE_PREFIX) }
+                .toSet()
+            val items = runCatching { schedItemRepository.getAll().first() }.getOrDefault(emptyList())
+            val salaries = runCatching { salaryPostRepository.getAll().first() }.getOrDefault(emptyList())
+            val salStamps = salaries.map {
+                RequestEngine.SalaryStamp(it.dateTime, CentralEngine.parseDate(it.dateTime))
+            }
+            val dueSched = runCatching {
+                RequestEngine.due(items, salStamps, now, dismissed).size
+            }.getOrDefault(0)
+            val balance = computeCentralBalance(
+                context = appContext,
+                centralCardRepository = centralCardRepository,
+                centralRuleRepository = centralRuleRepository,
+                centralManualRepository = centralManualRepository,
+                salaryPostRepository = salaryPostRepository,
+                installmentPlanRepository = installmentPlanRepository,
+                installmentPostedRepository = installmentPostedRepository,
+                openingRepository = openingRepository,
+                now = now,
+            )
+            _centralBalance.value = balance
+            val minVal = runCatching { minRepository.getOnce() }.getOrNull()
+            val minDue = minVal != null && RequestEngine.shouldShow(
+                minVal.threshold, balance, minVal.dismissed,
+                minVal.hasDismissed, minVal.snoozedUntil, now
+            )
+            setBadge(BadgeEngine.total(newAlerts, dueSched, minDue))
+        }
+    }
+
+    /** حذف التثبيت والتجاهل الأقدم من 30 يومًا (نظير RequestStore.purgeOlderThan). */
+    private suspend fun purgeOlderThan(cutoff: Long) {
+        runCatching {
+            val prefs = appContext.getSharedPreferences("req_pin", Context.MODE_PRIVATE)
+            val pins = prefs.getStringSet("s", emptySet())?.toSet() ?: emptySet()
+            val kept = pins.filter { !isOlderThan(it, cutoff) }.toSet()
+            if (kept.size != pins.size) prefs.edit().putStringSet("s", kept).apply()
+        }
+        runCatching {
+            val all = smsIgnoreRepository.getAll().first()
+            val kept = ArrayList<SmsIgnore>()
+            var changed = false
+            for (item in all) {
+                val isSched = item.key.startsWith(RequestEngine.SCHED_DONE_PREFIX)
+                if (!isSched && isOlderThan(item.key, cutoff)) {
+                    changed = true
+                    continue
+                }
+                kept.add(item)
+            }
+            if (changed) {
+                smsIgnoreRepository.clear()
+                for (item in kept) smsIgnoreRepository.insert(item)
+            }
+        }
+    }
+
+    private fun isOlderThan(key: String, cutoff: Long): Boolean {
+        val stamp = key.substringBefore('_').toLongOrNull() ?: return false
+        return stamp < cutoff
     }
 
     /** إعادة تحميل الرسائل المطابقة للقوالب داخل نافذة 30 يومًا. */
@@ -113,6 +204,7 @@ class RequestViewModel @Inject constructor(
                 val tpl = templateRepository.getAll().first().map { it.text }
                 val ignored = smsIgnoreRepository.getAll().first().map { it.key }.toSet()
                 val cutoff = System.currentTimeMillis() - RequestEngine.WINDOW_30
+                purgeOlderThan(cutoff)
                 // مسح الكاش حتى نجيب أحدث الرسائل
                 SmsReader.invalidate()
                 val msgs = withContext(Dispatchers.IO) { SmsReader.read(appContext, cutoff) }
@@ -136,7 +228,7 @@ class RequestViewModel @Inject constructor(
                     }
                 }
                 _alerts.value = out.sortedByDescending { it.stamp }
-                refreshBadge()
+                recomputeBadge()
             }.onFailure {
                 _error.value = it.message ?: "خطأ في تحميل الرسايل"
             }

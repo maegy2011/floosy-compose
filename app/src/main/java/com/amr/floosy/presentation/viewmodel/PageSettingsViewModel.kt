@@ -10,13 +10,19 @@ import com.amr.floosy.data.settings.AppPreferences
 import com.amr.floosy.domain.model.BankCard
 import com.amr.floosy.domain.model.Opening
 import com.amr.floosy.domain.model.SmsRule
+import com.amr.floosy.domain.repository.AdminFeeRepository
+import com.amr.floosy.domain.repository.BalanceAlertRepository
 import com.amr.floosy.domain.repository.BankCardRepository
+import com.amr.floosy.domain.repository.BankMovementRepository
 import com.amr.floosy.domain.repository.BankTileRepository
 import com.amr.floosy.domain.repository.BankTile as BankTileRecord
 import com.amr.floosy.domain.repository.BankTileAccount as BankTileAccountRecord
+import com.amr.floosy.domain.repository.CardTextRepository
+import com.amr.floosy.domain.repository.HomeTileRepository
 import com.amr.floosy.domain.repository.NearMissRepository
 import com.amr.floosy.domain.repository.OpeningRepository
 import com.amr.floosy.domain.repository.SmsRuleRepository
+import com.amr.floosy.domain.repository.TransferFeeRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +37,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -67,6 +74,12 @@ class PageSettingsViewModel @Inject constructor(
     private val openingRepository: OpeningRepository,
     private val smsRuleRepository: SmsRuleRepository,
     private val nearMissRepository: NearMissRepository,
+    private val bankMovementRepository: BankMovementRepository,
+    private val adminFeeRepository: AdminFeeRepository,
+    private val transferFeeRepository: TransferFeeRepository,
+    private val balanceAlertRepository: BalanceAlertRepository,
+    private val homeTileRepository: HomeTileRepository,
+    private val cardTextRepository: CardTextRepository,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -242,6 +255,240 @@ class PageSettingsViewModel @Inject constructor(
                 if (index !in tile.accounts.indices) tile
                 else tile.copy(accounts = tile.accounts.filterIndexed { i, _ -> i != index })
             }
+        }
+    }
+
+    // ─── حفظ/مسح/حذف بيانات البنك (نظير BankInfoCardBar + BankInfoCardData) ───
+
+    /**
+     * حفظ اسم البنك وسطور الحسابات (مع صورها) مرة واحدة.
+     * [removedOld] هي أرقام الحسابات القديمة التي اختفت من الإدخال بعد تأكيد
+     * المستخدم («الأرقام دي هتتمسح بحساباتها») فيُمسح كارت كل رقم منها.
+     */
+    fun commitBankTile(
+        name: String,
+        accounts: List<BankTileAccount>,
+        removedOld: List<String> = emptyList(),
+    ) {
+        val key = _pageKey.value
+        if (key.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val cleanName = name.trim().ifBlank { defaultBankName(key) }
+                val old = bankTileRepository.getOnce(key)
+                    ?: BankTileRecord(id = key, name = cleanName)
+                val normalized = accounts.map {
+                    BankTileAccountRecord(
+                        accountNo = it.accountNo.filter { ch -> ch in '0'..'9' },
+                        imagePath = it.imagePath.trim()
+                    )
+                }
+                if (removedOld.isNotEmpty()) deleteOldAccountCards(key, removedOld)
+                val firstNo = normalized.firstOrNull { it.accountNo.isNotBlank() }
+                    ?.accountNo.orEmpty()
+                val next = old.copy(
+                    name = cleanName,
+                    accounts = normalized,
+                    account4 = firstNo
+                )
+                bankTileRepository.upsert(next)
+                syncCardsForTile(key, next.accounts)
+                syncHomeTileTitle(key, cleanName)
+                _bankTile.value = next.toInfo()
+            }
+            load(key)
+        }
+    }
+
+    /** تغيير أيقونة البنك بعد القص (نمط CropStudioActivity mode=1) — مسار ملف محفوظ. */
+    fun setBankTileIcon(path: String) {
+        val clean = path.trim()
+        viewModelScope.launch {
+            editBankTile { tile ->
+                if (tile.iconPath.isNotBlank() && tile.iconPath != clean) {
+                    deleteImageFile(tile.iconPath)
+                }
+                tile.copy(iconPath = clean)
+            }
+        }
+    }
+
+    /** مسح أيقونة البنك والرجوع للافتراضية (نظير BankInfoCardParts.clearIcon). */
+    fun clearBankTileIcon() {
+        viewModelScope.launch {
+            editBankTile { tile ->
+                if (tile.iconPath.isNotBlank()) deleteImageFile(tile.iconPath)
+                tile.copy(iconPath = "")
+            }
+        }
+    }
+
+    /**
+     * العودة للافتراضي / مسح بيانات البنك (نظير BankInfoCardData.reset):
+     * الاسم الافتراضي بلا حسابات ولا أيقونة ولا صور.
+     */
+    fun resetBankTile() {
+        val key = _pageKey.value
+        if (key.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val current = bankTileRepository.getOnce(key) ?: BankTileRecord(id = key)
+                deleteImageFile(current.iconPath)
+                deleteImageFile(current.cardPath)
+                current.cards.forEach { deleteImageFile(it) }
+                current.accounts.forEach { deleteImageFile(it.imagePath) }
+                val next = BankTileRecord(
+                    id = key,
+                    name = defaultBankName(key),
+                    iconPath = "",
+                    account4 = "",
+                    cardPath = "",
+                    cards = emptyList(),
+                    accounts = emptyList()
+                )
+                bankTileRepository.upsert(next)
+                syncHomeTileTitle(key, next.name)
+                _bankTile.value = next.toInfo()
+            }
+            load(key)
+        }
+    }
+
+    /**
+     * حذف البنك نهائيًا (نظير BankInfoCardData.deleteClone + TilePurge/HomeViewModel.purgeBank):
+     * الكروت وصورها وحركاتها وقواعد رسائلها والرصيد الافتتاحي والمصاريف
+     * الإدارية ومصاريف التحويل وتنبيهات الأرصدة وبلاطة البنك وبلاطة الرئيسية.
+     */
+    fun purgeBankTile(onDone: () -> Unit = {}) {
+        val key = _pageKey.value
+        viewModelScope.launch {
+            runCatching {
+                if (key.isBlank()) return@runCatching
+                val storedTile = bankTileRepository.getOnce(key)
+                val tileName = storedTile?.name?.trim().orEmpty()
+                    .ifBlank { _bankTile.value?.name?.trim().orEmpty() }
+                val cards = (
+                    runCatching { bankCardRepository.getByBank(key).first() }
+                        .getOrDefault(emptyList()) + _cards.value
+                    ).distinctBy { it.id }
+                val accounts = (
+                    cards.mapNotNull { c ->
+                        val t = c.accountNo.trim()
+                        when {
+                            t.isEmpty() -> null
+                            t.length <= 4 -> t
+                            else -> t.takeLast(4)
+                        }
+                    } + storedTile?.accounts.orEmpty().map { it.accountNo.trim() }
+                    ).filter { it.isNotBlank() }.toSet()
+                for (card in cards) deleteCardCompletely(card)
+                runCatching { transferFeeRepository.deleteByBank(key) }
+                runCatching {
+                    balanceAlertRepository.getAll().first().forEach { alert ->
+                        val byName = (tileName.isNotEmpty() && alert.bank.trim() == tileName) ||
+                            alert.bank.trim() == key
+                        val byAccount = alert.account.isNotBlank() &&
+                            accounts.contains(alert.account.trim())
+                        if (byName || byAccount) {
+                            balanceAlertRepository.deleteById(alert.id)
+                        }
+                    }
+                }
+                runCatching {
+                    storedTile?.let { bt ->
+                        deleteImageFile(bt.iconPath)
+                        deleteImageFile(bt.cardPath)
+                        bt.cards.forEach { deleteImageFile(it) }
+                        bt.accounts.forEach { deleteImageFile(it.imagePath) }
+                    }
+                    bankTileRepository.delete(key)
+                }
+                runCatching {
+                    homeTileRepository.getAllOnce()
+                        .filter { it.refId == key && it.type == 0 }
+                        .forEach { homeTileRepository.deleteById(it.id) }
+                }
+            }
+            _bankTile.value = null
+            onDone()
+        }
+    }
+
+    /** حذف كارت قديم بالكامل بعد تغيير رقم حسابه (نظير deleteOldAccounts). */
+    private suspend fun deleteOldAccountCards(key: String, oldNos: List<String>) {
+        val wanted = oldNos.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (wanted.isEmpty()) return
+        val cards = runCatching { bankCardRepository.getByBank(key).first() }
+            .getOrDefault(emptyList()) + _cards.value
+        for (card in cards.distinctBy { it.id }) {
+            val no = card.accountNo.trim()
+            if (no.isNotEmpty() && no in wanted) deleteCardCompletely(card)
+        }
+    }
+
+    private suspend fun deleteCardCompletely(card: BankCard) {
+        runCatching { bankMovementRepository.deleteByCard(card.id) }
+        runCatching { smsRuleRepository.deleteByCard(card.id) }
+        runCatching { openingRepository.delete(card.id) }
+        runCatching { adminFeeRepository.delete(card.id) }
+        runCatching { cardTextRepository.deleteById(card.id) }
+        runCatching { deleteImageFile(card.image) }
+        runCatching { bankCardRepository.deleteById(card.id) }
+    }
+
+    /** مزامنة الحسابات مع كروت البنك (نظير BankInfoCardData.syncCards). */
+    private suspend fun syncCardsForTile(key: String, accounts: List<BankTileAccountRecord>) {
+        val fresh = runCatching { bankCardRepository.getByBank(key).first() }
+            .getOrDefault(emptyList())
+        val pool = (fresh + _cards.value).distinctBy { it.id }
+        for (acct in accounts) {
+            val no = acct.accountNo.trim()
+            if (no.isEmpty()) continue
+            val hit = pool.firstOrNull { matchesAccountNo(it.accountNo, no) }
+            if (hit == null) {
+                runCatching {
+                    bankCardRepository.insert(
+                        BankCard(
+                            id = "c" + UUID.randomUUID().toString().replace("-", ""),
+                            name = "",
+                            accountNo = no,
+                            accountType = "حساب Debit",
+                            bankId = key,
+                            image = acct.imagePath
+                        )
+                    )
+                }
+            } else if (acct.imagePath.isNotBlank() && acct.imagePath != hit.image) {
+                runCatching { bankCardRepository.update(hit.copy(image = acct.imagePath)) }
+            }
+        }
+    }
+
+    private fun matchesAccountNo(cardNo: String, acctNo: String): Boolean {
+        val c = cardNo.trim()
+        if (c.isEmpty()) return false
+        return c == acctNo || (acctNo.length <= 4 && c.endsWith(acctNo))
+    }
+
+    /** تحديث عنوان بلاطة البنك في الرئيسية بعد تغيير الاسم (نظير commit). */
+    private suspend fun syncHomeTileTitle(key: String, title: String) {
+        val tiles = runCatching { homeTileRepository.getAllOnce() }.getOrNull() ?: return
+        tiles.firstOrNull { it.refId == key && it.type == 0 }?.let { tile ->
+            if (tile.title != title) {
+                runCatching { homeTileRepository.update(tile.copy(title = title)) }
+            }
+        }
+    }
+
+    /** حذف ملف صورة من filesDir أو مسار مطلق (نظير TilePurge.rm). */
+    private fun deleteImageFile(path: String) {
+        val raw = path.trim()
+        if (raw.isEmpty() || !raw.contains('.')) return
+        try {
+            val f = if (raw.startsWith("/")) File(raw) else File(appContext.filesDir, raw)
+            if (f.exists() && f.isFile) f.delete()
+        } catch (_: Exception) {
+            // مسار غير قابل للقراءة؛ تجاهله آمن لأن حذف البنك لا يتوقف عليه
         }
     }
 

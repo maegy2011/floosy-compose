@@ -36,7 +36,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +68,7 @@ import com.amr.floosy.R
 import com.amr.floosy.presentation.screens.home.TileIcons
 import com.amr.floosy.presentation.theme.PageColors
 import com.amr.floosy.presentation.viewmodel.BadgeViewModel
+import com.amr.floosy.presentation.viewmodel.BalanceAlertViewModel
 import com.amr.floosy.presentation.viewmodel.BankAhliExtrasViewModel
 import com.amr.floosy.presentation.viewmodel.BankAhliViewModel
 import com.amr.floosy.presentation.viewmodel.MovementSummary
@@ -98,6 +101,7 @@ fun BankAhliScreen(
     val vm: BankAhliViewModel = hiltViewModel()
     val extras: BankAhliExtrasViewModel = hiltViewModel()
     val badgeVm: BadgeViewModel = hiltViewModel()
+    val balanceViewModel: BalanceAlertViewModel = hiltViewModel()
     val cards by vm.cards.collectAsStateWithLifecycle()
     val adminFees by vm.adminFees.collectAsStateWithLifecycle()
     val rules by vm.rules.collectAsStateWithLifecycle()
@@ -112,12 +116,29 @@ fun BankAhliScreen(
     val debtByMonth by extras.debtByMonth.collectAsStateWithLifecycle()
     val bankTitle by extras.title.collectAsStateWithLifecycle()
     val bankIconPath by extras.iconPath.collectAsStateWithLifecycle()
+    val allAlerts by balanceViewModel.alerts.collectAsStateWithLifecycle()
+    var newSmsBadge by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         vm.reloadNow()
         extras.refresh()
+        // شارة الرسايل الجديدة تظهر في العنوان قبل التعليم كمشاهدة (نظير newAhliTotal)
+        newSmsBadge = badgeVm.bankBadge(BankAhliEngine.BANK_KEY)
         // البنك اتفتح = الرسايل اتشافت (نظير BankCardsStore.setSeen)
         badgeVm.markBankSeen(BankAhliEngine.BANK_KEY)
+    }
+
+    val scopedAlerts = remember(allAlerts, cards, totals, bankTitle) {
+        val cardBalances = cards.associate { it.id to (totals[it.id] ?: it.balance) }
+        val bankBalance = cards.sumOf { totals[it.id] ?: it.balance }
+        BankAhliEngine.scopedAlerts(
+            alerts = allAlerts,
+            scopeKey = BankAhliEngine.BANK_KEY,
+            label = bankTitle,
+            cards = cards,
+            cardBalances = cardBalances,
+            bankBalance = bankBalance,
+        )
     }
 
     val pageColor = rememberPageColor(PageColors.AHLI)
@@ -147,6 +168,15 @@ fun BankAhliScreen(
                             Spacer(Modifier.width(6.dp))
                         }
                         Text(bankTitle, fontWeight = FontWeight.Bold)
+                        if (newSmsBadge > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (newSmsBadge > 99) "99+" else newSmsBadge.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -183,6 +213,11 @@ fun BankAhliScreen(
                         extras.refresh()
                     },
                 )
+            }
+            if (scopedAlerts.isNotEmpty()) {
+                item(key = "scoped_balance_alerts") {
+                    ScopedBalanceAlertsCard(scopedAlerts)
+                }
             }
             // ─── حالات التحميل والخطأ العامة (نظير UiState.loading / UiState.error) ───
             if (loading) {
@@ -355,7 +390,8 @@ private fun AhliCard(
             InfoRow(label = "نوع الحساب", value = card.accountType)
             if (card.bankId.isNotBlank()) InfoRow(label = "البنك", value = card.bankId)
             // ─── الرصيد السابق/المديونية الشهرية (نظير curByMonth/basePrev/debtByMonth) ───
-            if (BankAhliEngine.isPrepaid(card.accountType) && balancesByMonth.isNotEmpty()) {
+            if ((BankAhliEngine.isPrepaid(card.accountType) ||
+                    BankAhliEngine.isDebit(card.accountType)) && balancesByMonth.isNotEmpty()) {
                 val latest = balancesByMonth.keys.maxOrNull()
                 if (latest != null) {
                     InfoRow(
@@ -461,6 +497,41 @@ private fun AhliCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** كارت تنبيهات الأرصدة المفلترة لنطاق بنك (نظير BalanceAlertsView.scoped). */
+@Composable
+fun ScopedBalanceAlertsCard(alerts: List<BankAhliEngine.ScopedAlert>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "تنبيه الأرصدة",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+            for (item in alerts) {
+                val a = item.alert
+                Text(
+                    "البنك: ${a.bank.ifBlank { "—" }}" +
+                        if (a.account.isNotBlank()) " · ${a.account}" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "الحد: ${BankAhliEngine.formatMoney(Math.abs(a.amount))} — الحالي: ${BankAhliEngine.formatMoney(item.balance)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
     }

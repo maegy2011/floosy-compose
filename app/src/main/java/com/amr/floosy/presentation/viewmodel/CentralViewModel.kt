@@ -50,6 +50,46 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 
+/**
+ * الرصيد اللحظي الحقيقي للمركزي (نظير RequestMinStore.currentBalance القديمة):
+ * مرتبات + حركات يدوية + أقساط منزلة + عمليات رسائل المركزي، من مخازن Room.
+ */
+suspend fun computeCentralBalance(
+    context: Context,
+    centralCardRepository: CentralCardRepository,
+    centralRuleRepository: CentralRuleRepository,
+    centralManualRepository: CentralManualRepository,
+    salaryPostRepository: SalaryPostRepository,
+    installmentPlanRepository: InstallmentPlanRepository,
+    installmentPostedRepository: InstallmentPostedRepository,
+    openingRepository: OpeningRepository,
+    now: Long = System.currentTimeMillis()
+): Double = runCatching {
+    val cards = centralCardRepository.getAll().first()
+    val cardId = cards.firstOrNull { it.id == "main" }
+        ?.id
+        ?: cards.firstOrNull()?.id
+        ?: "main"
+    val manuals = centralManualRepository.getByCard(cardId).first()
+    val rules = centralRuleRepository.getByCard(cardId).first()
+    val posts = salaryPostRepository.getAll().first()
+    val plans = installmentPlanRepository.getByCard(CentralEngine.CENTRAL_OWNER).first()
+    val planIds = plans.map { it.id }.toSet()
+    val posted = installmentPostedRepository.getAll().first()
+        .filter { it.cardId == CentralEngine.CENTRAL_OWNER || it.planId in planIds }
+    val openingStart = openingRepository.getOnce(CentralEngine.OPENING_SCOPE)?.start ?: 0L
+    val cutoff = SmsCutoff.central(openingStart, now)
+    val msgs = withContext(Dispatchers.IO) {
+        SmsReader.invalidate()
+        SmsReader.read(context, cutoff)
+    }
+    val smsRows = CentralEngine.smsOps(
+        rules,
+        msgs.map { CentralEngine.SmsMsg(it.addr, it.body, it.dt) }
+    )
+    CentralEngine.currentBalance(manuals, posts, posted, smsRows, now)
+}.getOrDefault(0.0)
+
 @HiltViewModel
 class CentralViewModel @Inject constructor(
     private val cardRepository: CentralCardRepository,
