@@ -26,7 +26,9 @@ data class BackupSummary(
     val openings: Int = 0,
     val smsIgnores: Int = 0,
     val preferences: Int = 0,
-    val skipped: Int = 0
+    val skipped: Int = 0,
+    val imageCount: Int = 0,
+    val smsCount: Int = 0
 ) {
     val total: Int
         get() = bankCards + bankMovements + visaCards + installmentPlans +
@@ -58,6 +60,8 @@ data class BackupSummary(
         if (openings > 0) parts.add("افتتاحيات: $openings")
         if (smsIgnores > 0) parts.add("تجاهل رسائل: $smsIgnores")
         if (preferences > 0) parts.add("إعدادات: $preferences")
+        if (imageCount > 0) parts.add("صور: $imageCount")
+        if (smsCount > 0) parts.add("رسايل: $smsCount")
 
         val body = if (parts.isEmpty()) "لا توجد بيانات" else parts.joinToString(" — ")
         return if (skipped > 0) "$body — تم تخطي: $skipped" else body

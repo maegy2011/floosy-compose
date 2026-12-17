@@ -32,7 +32,10 @@ class BackupViewModel @Inject constructor(
     val state: StateFlow<BackupUiState> = _state.asStateFlow()
 
     /** ينشئ نص JSON للنسخة الاحتياطية بالكامل (بدون كتابة ملف). */
-    suspend fun buildExportJson(): Result<String> = runCatching { backupManager.exportJson() }
+    suspend fun buildExportJson(
+        includeImages: Boolean = true,
+        includeSms: Boolean = false
+    ): Result<String> = runCatching { backupManager.exportJson(includeImages, includeSms) }
 
     /** يقرأ ملف نسخة ويستخرج ملخصه دون استيراد. */
     suspend fun readSummary(uri: Uri): Result<BackupSummary> = runCatching {
@@ -40,22 +43,27 @@ class BackupViewModel @Inject constructor(
     }
 
     /** يكتب النسخة الاحتياطية إلى الملف الذي اختاره المستخدم عبر SAF. */
-    fun exportTo(uri: Uri) {
+    fun exportTo(uri: Uri, includeImages: Boolean = true, includeSms: Boolean = false) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, message = null, isError = false) }
             val result = runCatching {
-                val json = backupManager.exportJson()
+                val json = backupManager.exportJson(includeImages, includeSms)
                 val out = context.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("تعذر فتح الملف للكتابة")
                 out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                json.length
+                val summary = backupManager.summarize(json)
+                val counts = buildString {
+                    if (summary.imageCount > 0) append(" — صور: ${summary.imageCount}")
+                    if (summary.smsCount > 0) append(" — رسايل: ${summary.smsCount}")
+                }
+                "تم تصدير النسخة الاحتياطية (${json.length} حرف)$counts"
             }
             _state.update { current ->
                 current.copy(
                     busy = false,
                     isError = result.isFailure,
                     message = result.fold(
-                        { size -> "تم تصدير النسخة الاحتياطية ($size حرف)" },
+                        { msg -> msg },
                         { e -> "فشل التصدير: ${e.message ?: "خطأ غير معروف"}" }
                     )
                 )

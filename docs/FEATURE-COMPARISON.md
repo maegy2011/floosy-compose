@@ -114,3 +114,37 @@ A one-time `MigrationManager` + `LegacyParsers` + `MigrationWorker` reads legacy
 8. Crop studio advanced controls (rotate/color-wheel).
 9. Card deck animation (`CardDeckView`).
 10. Backup image files + SMS text snapshot (legacy full backup included them).
+
+---
+
+## Update — rounds 2 to 6 (after restoration)
+
+| Item | Status after rounds 2-6 |
+|---|---|
+| Splash | ✅ `presentation/screens/splash/SplashScreen.kt` (start destination) |
+| BankAhli / BankTemplate | ✅ `bankahli/BankAhliScreen.kt`, `banktemplate/BankTemplateScreen.kt` + fees + rules links |
+| Card photo + crop | ✅ `components/CardPhoto.kt` (picker + crop) → round 6 CropStudio (rotate/flip/zoom/aspect) |
+| Card fees | ✅ `components/FeeEditors.kt` (admin + transfer) |
+| Visa monthly statements | ✅ `visacards/VisaMonthsScreen.kt` + `VisaMonthEngine` + `VisaMonthViewModel` |
+| Central settings/opening | ✅ in `CentralScreen` + `CentralEngine` |
+| Page colors | ✅ `theme/PageColors.kt` + `settings/PageColorsScreen.kt` |
+| Requests / threshold / templates / schedules | ✅ `RequestEngine`, `RequestsScreen`, `RequestSettingsScreen`, `RequestViewModel` |
+| Sched notifications | ✅ `data/notification/SchedWorker.kt` + `SchedNotifyEngine` (WorkManager, wired in `FloosyApp`) |
+| Home tile mgmt | ✅ edit mode (delete/reorder/rename/icon), `TileIcons`, `IconPageScreen` |
+| Badges | ✅ `BadgeEngine` + `BadgeViewModel` (home request tile badge) |
+| SMS classify | ✅ `settings/SmsClassifyScreen.kt` |
+| NearMiss + SMS ignore | ✅ `sms/NearMissScreen.kt`, `sms/SmsIgnoreScreen.kt` + capture in `SmsReceiver` |
+| Rule preview / auto template | ✅ `RuleTemplateEngine` + preview in `SmsRulesScreen` |
+| OpMode (show/hide rows) | ✅ `OpLineEngine` + `OpModeViewModel` + `OpLineMenu` (+ DB v3 `op_modes`) |
+| OpMonth (move row to month) | ✅ round 6 (`OpMonthViewModel` + `op_months` + VisaMonthsScreen override) |
+| Fold state | ✅ `FoldViewModel` (legacy `floosy_ui` fold_<id> keys) + wired |
+| Card deck animation | ✅ `components/CardDeck.kt` + `MonthCapsule.kt` |
+| Pagination (UiPager) | ✅ round 6 (CardDetail movements 20/page) |
+| Backup extras | ✅ round 6 (images base64 + optional SMS export, include flags) |
+
+### Still not restored after round 6
+1. `SalaryNotePop` (per-month salary note text) — needs a note field/table.
+2. `CardTextStore`, `BankTilePrefs`, `BankCloneStore` (legacy bank-tile store variants).
+3. Legacy dynamic SMS balance computation inside BankAhli (`computeData`: ops from SMS + prepaid rules).
+4. Launcher app badge (`RequestNotify`/`ShortcutBadger`-like) — only notification-based badge is done.
+5. Backup scopes (per-scope restore picker) — only include flags.

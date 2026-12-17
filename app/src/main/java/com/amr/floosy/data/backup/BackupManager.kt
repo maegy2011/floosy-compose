@@ -1,6 +1,8 @@
 package com.amr.floosy.data.backup
 
 import android.content.Context
+import android.util.Base64
+import com.amr.floosy.data.sms.SmsReader
 import com.amr.floosy.data.local.dao.AdminFeeDao
 import com.amr.floosy.data.local.dao.BalanceAlertDao
 import com.amr.floosy.data.local.dao.BankCardDao
@@ -41,6 +43,7 @@ import com.amr.floosy.data.local.entity.TransferFeeEntity
 import com.amr.floosy.data.local.entity.VisaCardEntity
 import com.amr.floosy.data.settings.AppPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -82,15 +85,20 @@ class BackupManager @Inject constructor(
 ) {
     companion object {
         const val VERSION = 1
+        /** حد حجم الصورة الواحدة في الباك أب (8 ميغابايت زي النسخة القديمة). */
+        private const val MAX_IMAGE_BYTES = 8L * 1024L * 1024L
+        /** حد إجمالي الصور في الباك أب لمنع تضخّم الملف. */
+        private const val MAX_TOTAL_IMAGE_BYTES = 32L * 1024L * 1024L
     }
 
     // ─── التصدير ───
 
-    /** يبني نص JSON شامل لكل صفوف Room والإعدادات. */
-    suspend fun exportJson(): String {
+    /** يبني نص JSON شامل لكل صفوف Room والإعدادات، مع خيارات الصور والرسايل. */
+    suspend fun exportJson(includeImages: Boolean = true, includeSms: Boolean = false): String {
         val root = JSONObject()
         root.put("version", VERSION)
         root.put("timestamp", System.currentTimeMillis())
+        root.put("deviceTime", System.currentTimeMillis())
 
         val bankCards = bankCardDao.getAll().first()
         val visaCards = visaCardDao.getAll().first()
@@ -164,7 +172,53 @@ class BackupManager @Inject constructor(
         prefs.put("pageColors", appPreferences.pageColors.first())
         root.put("preferences", prefs)
 
+        // ── الصور الاختيارية: ملفات filesDir كـ Base64 (فقط الأصغر من 8MB وبحد إجمالي) ──
+        if (includeImages) {
+            root.put("images", collectImages(context.filesDir))
+        }
+
+        // ── الرسايل الاختيارية: للعرض فقط مثل النسخة القديمة (لا تُسترجع) ──
+        if (includeSms) {
+            root.put("sms", collectSms())
+        }
+
         return root.toString()
+    }
+
+    private fun collectImages(dir: File): JSONObject {
+        val out = JSONObject()
+        val files = dir.listFiles() ?: return out
+        var total = 0L
+        for (f in files) {
+            if (!f.isFile) continue
+            val name = f.name
+            if (name.isEmpty() || name.contains('/') || name.contains("..")) continue
+            val len = f.length()
+            if (len <= 0L || len > MAX_IMAGE_BYTES) continue
+            if (total + len > MAX_TOTAL_IMAGE_BYTES) break
+            val bytes = runCatching { f.readBytes() }.getOrNull() ?: continue
+            if (bytes.isEmpty() || bytes.size.toLong() > MAX_IMAGE_BYTES) continue
+            if (total + bytes.size.toLong() > MAX_TOTAL_IMAGE_BYTES) break
+            out.put(name, Base64.encodeToString(bytes, Base64.NO_WRAP))
+            total += bytes.size.toLong()
+        }
+        return out
+    }
+
+    private fun collectSms(): JSONArray {
+        val arr = JSONArray()
+        // غياب إذن الرسايل لا يفشل الباك أب — ترجع مصفوفة فاضية
+        runCatching {
+            val list = SmsReader.read(context, 0L)
+            for (m in list) {
+                val o = JSONObject()
+                o.put("address", m.addr)
+                o.put("body", m.body)
+                o.put("date", m.dt)
+                arr.put(o)
+            }
+        }
+        return arr
     }
 
     /** يقرأ ملف نسخة ويستخرج الملخص دون تعديل أي بيانات. */
@@ -197,7 +251,9 @@ class BackupManager @Inject constructor(
             homeTiles = root.countArray("homeTiles"),
             openings = root.countArray("openings"),
             smsIgnores = root.countArray("smsIgnores"),
-            preferences = prefCount
+            preferences = prefCount,
+            imageCount = root.optJSONObject("images")?.length() ?: 0,
+            smsCount = root.optJSONArray("sms")?.length() ?: 0
         )
     }
 
@@ -413,6 +469,31 @@ class BackupManager @Inject constructor(
             }
         }
 
+        // ── الصور: تُسترجَع على filesDir مع رفض أي مسار خطير ──
+
+        var imageCount = 0
+        root.optJSONObject("images")?.let { images ->
+            val names = images.keys()
+            while (names.hasNext()) {
+                val name = names.next()
+                if (name.isEmpty() || name == "." || name == ".." ||
+                    name.contains('/') || name.contains('\\') || name.contains("..")
+                ) continue
+                val ok = runCatching {
+                    val b64 = images.optString(name, "")
+                    if (b64.isEmpty()) return@runCatching false
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    if (bytes.isEmpty()) return@runCatching false
+                    File(context.filesDir, name).writeBytes(bytes)
+                    true
+                }.getOrDefault(false)
+                if (ok) imageCount++
+            }
+        }
+
+        // الرسايل للعرض فقط — أندرويد يمنع كتابتها، فتُعدّ دون استرجاع
+        val smsCount = root.optJSONArray("sms")?.length() ?: 0
+
         return BackupSummary(
             timestamp = root.optLong("timestamp", 0L),
             bankCards = bankCards,
@@ -435,7 +516,9 @@ class BackupManager @Inject constructor(
             openings = openings,
             smsIgnores = smsIgnores,
             preferences = preferences,
-            skipped = skipped
+            skipped = skipped,
+            imageCount = imageCount,
+            smsCount = smsCount
         )
     }
 
