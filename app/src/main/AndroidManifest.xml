@@ -12,11 +12,9 @@
     <application
         android:name=".FloosyApp"
         android:label="فلوسي فين"
-        android:theme="@style/Theme.Floosy"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false"
-        android:supportsRtl="false"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher">
+        android:supportsRtl="false">
 
         <receiver
             android:name=".data.sms.SmsReceiver"
